@@ -464,6 +464,7 @@ __PAYLOAD_CHUNKS__
         const dpr = window.devicePixelRatio || 1;
         let step = 0, play = false, speed = 4, lastTick = 0;
         let cam = {x:0,y:0,z:5,drag:false,lx:0,ly:0,cz:0,yaw:0,pitch:0,zx:1};
+        const MAP_FIT_SCREEN_FRACTION = .9;
         let viewMode = '2d', rotateMode = false, dragMode = null, lastTarget = null, mapLayer = null, mapLayerKey = '', mapZMean = 0, RP = 2, roadRangesById = new Map();
         const FOV_DEG = 50, NEAR_FRACTION = 0.05, MAX_PITCH = 80 * Math.PI / 180, DEFAULT_PITCH = 55 * Math.PI / 180, ORBIT_RAD_PER_PX = 0.008, KEY_ROTATE_STEP = 5 * Math.PI / 180, AGENT_PICK_PX = 18;
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
@@ -576,13 +577,18 @@ self.onmessage = async event => {
             document.getElementById('sld').max = frameMax();
             document.getElementById('stepTotal').textContent = frameMax();
             updateBtn();
-            const first = getFrameAgents(0)[0]; if (first) { cam.x = first.x; cam.y = first.y; }
             document.getElementById('loading-overlay').style.display = 'none';
             window.onresize();
-            requestAnimationFrame(() => { buildMapPaths(); draw(true); });
+            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); draw(true); });
         }
         initReplay().catch(err => { console.error(err); document.getElementById('load-text').textContent = 'Replay load failed. See console.'; });
 
+        function fitMapInView() {
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (let i = 0; i < C.road_points.length; i += RP) { const x = C.road_points[i], y = C.road_points[i+1]; minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y); }
+            cam.x = (minX + maxX) / 2; cam.y = (minY + maxY) / 2;
+            cam.z = MAP_FIT_SCREEN_FRACTION * Math.min(c.width / (maxX - minX), c.height / (maxY - minY));
+        }
         function buildMapPaths() {
             paths = {0:new Path2D(),1:new Path2D(),2:new Path2D()};
             roadPathsById = new Map(); roadRangesById = new Map();
