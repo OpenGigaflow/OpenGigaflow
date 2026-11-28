@@ -13,7 +13,7 @@ self-play and, through co-simulation, in nuPlan and the CARLA leaderboard.
   driven by two built-in rule-based controllers, IDM and a PDM-Closed style planner (`env.sdc_controller`,
   `env.non_sdc_controller`).
 - **Training:** PPO with advantage filtering, on one GPU or scaling to many via `torchrun`, in bfloat16 with fused CUDA
-  encoder kernels. The policy is conditioned on randomized reward weights and speed caps, so the single network can 
+  encoder kernels. The policy is conditioned on randomized reward weights and speed caps, so the single network can
   generate a range of driving styles.
 - **Maps:** 128 CARLA town maps for training (the 8 original towns plus mirrored, scaled and sheared variants of
   each) ship with the repository. The 8 original towns are also the evaluation maps.
