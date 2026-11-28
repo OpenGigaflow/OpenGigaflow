@@ -169,7 +169,7 @@ choose which GPU you land on. `_general` accounts queue across L40S
 an H100, every CUDA call into the extension dies with
 `no kernel image is available for execution on the device`.
 
-Setting `TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"` covers A100 / L40S+H100 / H200
+Setting `TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"` covers A100 / L40S / H100+H200
 in one fat binary — the build is a bit slower (three variants instead of
 one) and the `.so` is a bit larger, but the resulting binary runs on every
 GPU Greene routes you to.
@@ -181,3 +181,16 @@ e.g. an interactive `python setup.py build_ext --inplace --force` inside a
 hand-launched singularity exec. Adding the export to your shell profile
 (or sourcing it before any manual build) saves you from hitting the "no
 kernel image" error after a quick fix-and-rebuild loop.
+
+Blackwell cards (RTX PRO 6000 Blackwell, RTX 50 series: sm_120) are not in that default list, because the
+PyTorch that `setup_container.sh install` picks (the cu121 wheels) rejects the `12.0` arch. To build for them,
+install a PyTorch of at least 2.7 built for CUDA 12.8 or newer and add the arch; both settings are read from the
+environment:
+
+```bash
+TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 \
+TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0 12.0" \
+    ./scripts/setup_container.sh install
+```
+
+Pass the same `TORCH_CUDA_ARCH_LIST` to `setup_container.sh rebuild`.
