@@ -6,20 +6,21 @@ A C simulation engine runs dense traffic on CARLA town maps, and a PyTorch PPO t
 policy for every agent from self-play alone, without human driving data. The trained policy is evaluated in
 self-play and, through co-simulation, in nuPlan and the CARLA leaderboard.
 
-- **Simulator:** C engine with a Python binding. Up to 150 agents per environment, with collisions, off-road
+- **Simulator:** C engine with a Python binding. Spawn many agents per environment, with collisions, off-road
   detection, traffic lights, stop signs, speed limits and scripted pedestrians. `gigaflow` mode populates a map
-  with agents and random goals; `replay` mode plays back logged scenarios. Besides the policy, agents can be
+  with agents and random goals according to the recipe specified in GigaFlow;
+  `replay` mode plays back logged scenarios. Besides the policy, agents can be
   driven by two built-in rule-based controllers, IDM and a PDM-Closed style planner (`env.sdc_controller`,
   `env.non_sdc_controller`).
-- **Training:** PPO with advantage filtering, on one GPU or several via `torchrun`, in bfloat16 with fused CUDA
-  encoder kernels. The policy is conditioned on randomized reward weights and speed caps, so one network covers a
-  range of driving styles.
-- **Maps:** 128 augmented CARLA town maps for training and the 8 original towns for evaluation ship with the
+- **Training:** PPO with advantage filtering, on one GPU or scaling to many via `torchrun`, in bfloat16 with fused CUDA
+  encoder kernels. The policy is conditioned on randomized reward weights and speed caps, so the single network can 
+  generate a range of driving styles.
+- **Maps:** 128 augmented CARLA town maps for training (the 8 CARLA maps + reflections and shears) and the 8 original towns for evaluation ship with the
   repository.
 - **Evaluation:** a built-in self-play benchmark, plus co-simulation with nuPlan's closed-loop simulator (Val14),
   CARLA Leaderboard 1.0 (longest6 v1) and CARLA Leaderboard 2.0 (longest6 v2).
-- **Replays:** evaluated episodes render to self-contained interactive HTML pages, optionally with the
-  observations the policy saw.
+- **Replays and debugging tools:** evaluated episodes render to self-contained interactive HTML pages. To aid debugging,
+  these pages can also render the observations the policy saw.
 
 ## Install
 
@@ -37,7 +38,7 @@ python setup.py build_ext --inplace --force
 Maps are `.bin` files under `opengigaflow/resources/`; the CARLA maps are converted from the towns' OpenDRIVE
 files. The repository ships:
 
-- `carla_128_affine_aug/`: the training maps (`env.map_dir` default), the 8 CARLA towns each mirrored, scaled
+- `carla_128_affine_aug/`: the training maps (`env.map_dir` default) used to achieve the reproduction of Gigaflow. These are the 8 CARLA towns each mirrored, scaled
   and sheared into 16 variants.
 - `carla/`: the 8 CARLA towns (Town01-07, Town10HD), used by the self-play benchmarks and the CARLA
   co-simulation.
@@ -46,7 +47,8 @@ files. The repository ships:
 Not shipped: the converted scenarios behind the replay benchmarks in
 `opengigaflow/config/evaluation/benchmark.yaml` (`nuplan_*` read the full set from `nuplan/`, `womd_*` read
 Waymo Open Motion validation scenarios from `wod-motion_val/`), and the nuPlan city maps that the nuPlan
-co-simulation needs (`CITY_BIN_DIR`).
+co-simulation needs (`CITY_BIN_DIR`). These are very large so we do not ship them in the repo, but provide
+instructions for how to get them.
 
 ## Train
 
@@ -66,9 +68,9 @@ opengigaflow train train.data_dir=experiments/<run> train.learning_rate=0.001 en
 The run folder receives `config.yaml`, the latest checkpoint (`models/`), `trainer_state.pt` and, when training
 ends, `final_model.pt`. `train.data_dir` defaults to `experiments/` itself, and a run started in a folder that
 already holds a `trainer_state.pt` resumes it, so give every run its own folder. `wandb=True` (with
-`wandb_project` and `run_name`) and `tb=True` log to Weights & Biases and TensorBoard.
+`wandb_project` and `run_name`) and `tb=True` log to Weights & Biases and TensorBoard respectively.
 
-Short local run on a machine without CUDA:
+To test, here is a short local run for a machine without CUDA:
 
 ```bash
 opengigaflow train train.data_dir=experiments/<run> \
@@ -83,7 +85,7 @@ torchrun --standalone --nnodes=1 --nproc-per-node=8 -m opengigaflow.rl train tra
 ```
 
 On SLURM, `RUN_NAME=<run> sbatch scripts/slurm/train.sh` trains one run on the nodes of its allocation and then
-runs the self-play evaluation; its arguments are config overrides.
+runs the self-play evaluation; its arguments are config overrides in the hydra syntax.
 
 ## Evaluation
 
