@@ -8,13 +8,13 @@
 set -e
 
 # env-overridable; the defaults match submit_cluster.py's --container_overlay / --container_image
-OVERLAY_PATH="${OVERLAY_PATH:-/scratch/$USER/images/PufferDrive/overlay-15GB-500K.ext3}"
+OVERLAY_PATH="${OVERLAY_PATH:-/scratch/$USER/images/OpenGigaflow/overlay-15GB-500K.ext3}"
 IMAGE_PATH="${IMAGE_PATH:-/share/apps/images/cuda12.8.1-cudnn9.8.0-ubuntu24.04.2.sif}"
 OVERLAY_TEMPLATE="${OVERLAY_TEMPLATE:-/share/apps/overlay-fs-ext3/overlay-15GB-500K.ext3.gz}"
 CONTAINER_DIR="${CONTAINER_DIR:-$(dirname "$OVERLAY_PATH")}"
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Venv lives on /scratch (regular ext4) — bypasses fuse2fs entirely for installs.
-VENV_PATH="${VENV_PATH:-/scratch/$USER/venvs/pufferdrive}"
+VENV_PATH="${VENV_PATH:-/scratch/$USER/venvs/opengigaflow}"
 # on /scratch too, so the venv's python symlink resolves on any node without the overlay
 MINIFORGE3_DIR="${MINIFORGE3_DIR:-/scratch/$USER/miniforge3}"
 # a release with Python 3.12: torch's cu121 wheels stop at cp312
@@ -213,7 +213,7 @@ case "${1:-}" in
         echo ""
         echo "Environment variables:"
         echo "  MINIFORGE3_DIR  Where the base python lives (default: /scratch/\$USER/miniforge3)"
-        echo "  VENV_PATH       Where the venv lives (default: /scratch/\$USER/venvs/pufferdrive)"
+        echo "  VENV_PATH       Where the venv lives (default: /scratch/\$USER/venvs/opengigaflow)"
         echo "  OVERLAY_PATH    Singularity overlay (kept for system-tool installs; not used by the python flow)"
         echo ""
         echo "Example workflow:"

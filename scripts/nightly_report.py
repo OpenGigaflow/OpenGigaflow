@@ -1,4 +1,4 @@
-"""Rebuild the nightly wandb trend runs (update) or rewrite the "PufferDrive Nightlies" report layout (report)."""
+"""Rebuild the nightly wandb trend runs (update) or rewrite the "OpenGigaFlow Nightlies" report layout (report)."""
 
 import argparse
 import datetime
@@ -207,7 +207,7 @@ def make_report(create):
         report = wr.Report(
             entity=ENTITY,
             project=PROJECTS[0],
-            title="PufferDrive Nightlies",
+            title="OpenGigaFlow Nightlies",
             description=(
                 "Nightly multi-agent and single-agent training: date-indexed "
                 "final-value trends plus per-night training curves, mean over "

@@ -20,7 +20,7 @@ sbatch --account=<acct> --partition=cpu_short --cpus-per-task=8 --mem=16gb --tim
 # Training: source the venv on the login node, then submit_cluster.py
 # with --container --heartbeat. --main defaults to RL training; override
 # it to launch other modes (e.g. mining, eval).
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 EXPERIMENTS_DIR=<where you want experiment outputs, e.g. /scratch/$USER/runs>
 python scripts/submit_cluster.py \
     --save_dir $EXPERIMENTS_DIR \
@@ -31,9 +31,9 @@ python scripts/submit_cluster.py \
     --args train.checkpoint_interval=250 env.simulation_mode=gigaflow # use this to override config args
 ```
 
-The paths `/scratch/$USER/venvs/pufferdrive` and `/scratch/$USER/images/PufferDrive/` used throughout this guide
-are the defaults of `scripts/setup_container.sh` and `scripts/submit_cluster.py`. Override them with `VENV_PATH`
-and `OVERLAY_PATH` (`--container_overlay` for `submit_cluster.py`).
+The venv and overlay paths used throughout this guide are the defaults of `scripts/setup_container.sh` and
+`scripts/submit_cluster.py`. Override them with `VENV_PATH` and `OVERLAY_PATH` (`--container_overlay` for
+`submit_cluster.py`).
 
 ## Container model
 
@@ -45,10 +45,10 @@ The container is invoked with a **read-only** overlay mount for the miniforge3
 base interpreter, plus the on-disk venv for project packages. As an example of running such a command:
 ```bash
 singularity exec --nv \
-    --overlay /scratch/$USER/images/PufferDrive/overlay-15GB-500K.ext3:ro \
+    --overlay /scratch/$USER/images/OpenGigaflow/overlay-15GB-500K.ext3:ro \
     /share/apps/images/cuda12.8.1-cudnn9.8.0-ubuntu24.04.2.sif \
     bash -c '
-        source /scratch/$USER/venvs/pufferdrive/bin/activate
+        source /scratch/$USER/venvs/opengigaflow/bin/activate
         export PYTHONNOUSERSITE=1
         cd /path/to/OpenGigaflow
         <your command>
@@ -71,13 +71,13 @@ hands the package to `submitit` for `sbatch`-submission.
 ### Source the venv before invoking `submit_cluster.py`
 
 `setup_container.sh install` puts submitit + its deps into the project
-venv at `/scratch/$USER/venvs/pufferdrive/`. Sourcing the venv on the
+venv at `/scratch/$USER/venvs/opengigaflow/`. Sourcing the venv on the
 login node makes that submitit importable and lines up `sys.executable`
 with the same venv python that the compute node will run, so submitit's
 serialization round-trips cleanly.
 
 ```bash
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 EXPERIMENTS_DIR=<where you want experiment outputs, e.g. /scratch/$USER/runs>
 python scripts/submit_cluster.py \
     --save_dir $EXPERIMENTS_DIR \
@@ -117,7 +117,7 @@ When `--container` is on, the inner bash command has these env vars set
 before `cd $PROJECT_ROOT && <train>`:
 
 ```bash
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 export PYTHONNOUSERSITE=1
 export XDG_CACHE_HOME=/scratch/$USER/cache
 export WANDB_CACHE_DIR=/scratch/$USER/wandb_cache

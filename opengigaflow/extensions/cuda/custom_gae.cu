@@ -6,13 +6,13 @@ namespace opengigaflow {
 
 __host__ __device__ void puff_advantage_row_cuda(float* values, float* rewards, float* dones,
         float* advantages, float gamma, float lambda, int horizon) {
-    float lastpufferlam = 0;
+    float lastgaelam = 0;
     for (int t = horizon-2; t >= 0; t--) {
         int t_next = t + 1;
         float nextnonterminal = 1.0 - dones[t_next];
         float delta = rewards[t_next] + gamma*values[t_next]*nextnonterminal - values[t];
-        lastpufferlam = delta + gamma*lambda*lastpufferlam*nextnonterminal;
-        advantages[t] = lastpufferlam;
+        lastgaelam = delta + gamma*lambda*lastgaelam*nextnonterminal;
+        advantages[t] = lastgaelam;
     }
 }
 
