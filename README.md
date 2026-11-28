@@ -8,15 +8,15 @@ self-play and, through co-simulation, in nuPlan and the CARLA leaderboard.
 
 - **Simulator:** C engine with a Python binding. Spawn many agents per environment, with collisions, off-road
   detection, traffic lights, stop signs, speed limits and scripted pedestrians. `gigaflow` mode populates a map
-  with agents and random goals according to the recipe specified in GigaFlow;
+  with agents and random goals according to the recipe specified in GIGAFLOW;
   `replay` mode plays back logged scenarios. Besides the policy, agents can be
   driven by two built-in rule-based controllers, IDM and a PDM-Closed style planner (`env.sdc_controller`,
   `env.non_sdc_controller`).
 - **Training:** PPO with advantage filtering, on one GPU or scaling to many via `torchrun`, in bfloat16 with fused CUDA
   encoder kernels. The policy is conditioned on randomized reward weights and speed caps, so the single network can 
   generate a range of driving styles.
-- **Maps:** 128 augmented CARLA town maps for training (the 8 CARLA maps + reflections and shears) and the 8 original towns for evaluation ship with the
-  repository.
+- **Maps:** 128 CARLA town maps for training (the 8 original towns plus mirrored, scaled and sheared variants of
+  each) ship with the repository. The 8 original towns are also the evaluation maps.
 - **Evaluation:** a built-in self-play benchmark, plus co-simulation with nuPlan's closed-loop simulator (Val14),
   CARLA Leaderboard 1.0 (longest6 v1) and CARLA Leaderboard 2.0 (longest6 v2).
 - **Replays and debugging tools:** evaluated episodes render to self-contained interactive HTML pages. To aid debugging,
@@ -38,17 +38,18 @@ python setup.py build_ext --inplace --force
 Maps are `.bin` files under `opengigaflow/resources/`; the CARLA maps are converted from the towns' OpenDRIVE
 files. The repository ships:
 
-- `carla_128_affine_aug/`: the training maps (`env.map_dir` default) used to achieve the reproduction of Gigaflow. These are the 8 CARLA towns each mirrored, scaled
-  and sheared into 16 variants.
-- `carla/`: the 8 CARLA towns (Town01-07, Town10HD), used by the self-play benchmarks and the CARLA
-  co-simulation.
+- `carla_128_affine_aug/`: the training maps (`env.map_dir` default) used to achieve the reproduction of
+  GIGAFLOW. Each of the 8 CARLA towns comes in 16 variants: the original plus 15 mirrored, scaled and sheared
+  copies.
+- `carla/`: the 8 original CARLA towns (Town01-07, Town10HD), identical to the unmodified copies in the training
+  set, used by the self-play benchmarks and the CARLA co-simulation.
 - `nuplan/`, `sdc_replay_test/`: one nuPlan scenario each, used by the tests.
 
 Not shipped: the converted scenarios behind the replay benchmarks in
 `opengigaflow/config/evaluation/benchmark.yaml` (`nuplan_*` read the full set from `nuplan/`, `womd_*` read
 Waymo Open Motion validation scenarios from `wod-motion_val/`), and the nuPlan city maps that the nuPlan
-co-simulation needs (`CITY_BIN_DIR`). These are very large so we do not ship them in the repo, but provide
-instructions for how to get them.
+co-simulation needs (`CITY_BIN_DIR`). These are very large so we do not ship them in the repo. The
+[nuPlan co-simulation README](opengigaflow/ocean/cosim/nuplan/README.md) describes how to convert the city maps.
 
 ## Train
 
@@ -65,8 +66,8 @@ opengigaflow train train.data_dir=experiments/<run>
 opengigaflow train train.data_dir=experiments/<run> train.learning_rate=0.001 env.num_agents=512
 ```
 
-The run folder receives `config.yaml`, the latest checkpoint (`models/`), `trainer_state.pt` and, when training
-ends, `final_model.pt`. `train.data_dir` defaults to `experiments/` itself, and a run started in a folder that
+The run folder receives `config.yaml`, the latest checkpoint (`models/`), the best-scoring checkpoint so far
+(`best_models/`), `trainer_state.pt` and, when training ends, `final_model.pt`. `train.data_dir` defaults to `experiments/` itself, and a run started in a folder that
 already holds a `trainer_state.pt` resumes it, so give every run its own folder. `wandb=True` (with
 `wandb_project` and `run_name`) and `tb=True` log to Weights & Biases and TensorBoard respectively.
 
@@ -85,16 +86,19 @@ torchrun --standalone --nnodes=1 --nproc-per-node=8 -m opengigaflow.rl train tra
 ```
 
 On SLURM, `RUN_NAME=<run> sbatch scripts/slurm/train.sh` trains one run on the nodes of its allocation and then
-runs the self-play evaluation; its arguments are config overrides in the hydra syntax.
+runs the self-play evaluation; its arguments are config overrides in the Hydra syntax. The SLURM jobs write their
+logs to `experiments/logs/`, which must exist before submitting: `mkdir -p experiments/logs`.
 
 ## Evaluation
 
 Each evaluation loads a checkpoint from a training run, e.g. `experiments/<run>/final_model.pt`, with the run's
-`config.yaml` next to it.
+`config.yaml` next to it. Three trained OpenGigaFlow 1.0.0 checkpoints, one per training seed,
+ship in `weights/`, e.g. `weights/opengigaflow_v_1_0_0_seed_1000/final_model.pt`.
 
 The SLURM jobs referenced below are in `scripts/slurm/`. Each lists its settings at the top (the run, paths, GPUs
 per node, what to render): set them in the environment or edit them there, adjust the `#SBATCH` lines to your
-cluster and submit from the checkout root. `scripts/kesai/` holds the same jobs filled in for our cluster.
+cluster and submit from the checkout root, once `experiments/logs/` exists. `scripts/kesai/` holds the same jobs
+filled in for our cluster, plus an AlpaSim evaluation.
 
 ### Self-play
 
@@ -117,7 +121,9 @@ python scripts/parallel_eval.py selfplay --num-gpus 8 \
     eval.render_filter=all_infractions
 ```
 
-`vec.num_envs` is the number of environment workers per GPU (default 128, the training value). The multi-node SLURM version is
+`vec.num_envs` is the number of environment workers per GPU (default 128, the training value), each with room for
+`eval.num_agents` agents (default 256). On a laptop or a CPU-only machine lower both, e.g. `vec.num_envs=2
+eval.num_agents=50` (about 20 minutes for `selfplay_fast` on a 10-core laptop CPU). The multi-node SLURM version is
 `scripts/slurm/eval_selfplay.sh`. Benchmark definitions, filtered replays and the output layout are described in
 [docs/evaluation.md](docs/evaluation.md).
 
@@ -138,7 +144,7 @@ controller. Setup:
 Short local run (10 scenarios, reactive agents):
 
 ```bash
-CKPT=experiments/<run>/final_model.pt \
+CKPT=$PWD/experiments/<run>/final_model.pt \
 PY=/path/to/nuplan_env/bin/python PD=$PWD \
 NUPLAN_DEVKIT_ROOT=/path/to/nuplan-devkit \
 NUPLAN_DATA_ROOT=/path/to/nuplan NUPLAN_MAPS_ROOT=/path/to/nuplan/maps NUPLAN_EXP_ROOT=/path/to/nuplan_exp \
@@ -214,8 +220,8 @@ are the same `COSIM_EVAL_DEFAULTS`, except that the policy keeps the partner slo
 In the following we compare the performance of OpenGigaFlow to GIGAFLOW on benchmarks reported in the GIGAFLOW paper. We report the mean performance over 3 training seeds.
 
 #### nuPlan Val14 (reactive)
-nuPlan Val14 (reactive) is the most common planning benchmark in the literature and measure peformance of the policy on nuPlan maps in 15 second scenarios, with log-replay initialization and other agents being controlled by IDM.
-OpenGigaFlow is the first open-model that can match PDM-Closed zero-shot without training on nuPlan data or maps.
+nuPlan Val14 (reactive) is the most common planning benchmark in the literature and measures performance of the policy on nuPlan maps in 15 second scenarios, with log-replay initialization and other agents being controlled by IDM.
+OpenGigaFlow is the first open model that can match PDM-Closed zero-shot without training on nuPlan data or maps.
 
 | Method             | Type | Zero-shot | Open |  CLS |
 |--------------------|:----:|:---------:|:----:|-----:|
@@ -228,7 +234,7 @@ OpenGigaFlow is the first open-model that can match PDM-Closed zero-shot without
 | OpenGigaFlow 1.0.0 |  RL  |     ✅     |  ✅   | 91.8 |
 
 #### CARLA longest6 v1 (Leaderboard 1.0)
-longest6 v1 is a classic CARLA benchmark, that test the models ability to drive longer distances (much longer than nuPlan around ~1.6 km per route) consistently. Additionally it tests the agent in safety critical scenarios such as other cars running red lights, that are not observed in everyday driving logs. OpenGigaFlow is the state-of-the-art open model on this benchmark.
+longest6 v1 is a classic CARLA benchmark that tests the model's ability to drive longer distances (much longer than nuPlan, around 1.6 km per route) consistently. Additionally it tests the agent in safety-critical scenarios, such as other cars running red lights, that are not observed in everyday driving logs. OpenGigaFlow is the state-of-the-art open model on this benchmark.
 
 | Method             | Type | Zero-shot | Open | Driving score |
 |--------------------|:----:|:---------:|:----:|--------------:|
@@ -240,8 +246,8 @@ longest6 v1 is a classic CARLA benchmark, that test the models ability to drive 
 
 #### Self-play
 
-This is an benchmark where all 50 cars on 8 CARLA towns are driven by the same method, therefore measuring performance in full autonomy traffic. An infraction is a collision or leaving the road. This is the benchmark the GigaFlow policies are optimized for and they outperform other methods by more than 3 orders of magnitude here.
-GIGAFLOW numbers are italic because the original benchmark is not open so there might be difference in the evaluation setup compared to our results.
+This is a benchmark where all 50 cars on 8 CARLA towns are driven by the same method, therefore measuring performance in full autonomy traffic. An infraction is a collision or leaving the road. This is the benchmark the GIGAFLOW policies are optimized for and they outperform other methods by more than 3 orders of magnitude here.
+GIGAFLOW numbers are italic because the original benchmark is not open so there might be differences in the evaluation setup compared to our results.
 
 | Method                | Type | Open | km / infraction |
 |-----------------------|:----:|:----:|----------------:|
@@ -253,10 +259,10 @@ GIGAFLOW numbers are italic because the original benchmark is not open so there 
 
 ### Additional benchmarks
 
-Here we report some additional evals that are not part of the original GIGAFLOW paper, so the training recipe and method is not tuned for these benchmarks. OpenGigaFlow achieves reasonable performance zero-shot on them but is not state-of-the-art.
+Here we report some additional evals that are not part of the original GIGAFLOW paper, so the training recipe and method are not tuned for these benchmarks. OpenGigaFlow achieves reasonable performance zero-shot on them but is not state-of-the-art.
 
 #### nuPlan Val14 (non-reactive)
-The same as Val14 Reactive except other cars are driven by log replay and do not react to the ego agent. We observe that our policy trained in self-play where most cars react to you sometime drive assuming the other car will react to it, leading to a lower score on this benchmark.
+The same as Val14 Reactive except other cars are driven by log replay and do not react to the ego agent. We observe that our policy trained in self-play where most cars react to it sometimes drives assuming the other car will react, leading to a lower score on this benchmark.
 
 | Method             | Type | Zero-shot | Open |  CLS |
 |--------------------|:----:|:---------:|:----:|-----:|
@@ -287,26 +293,28 @@ We optimized the code and the default configuration for the server we train on:
 - **RAM:** 1,024 GB (16 x 64 GB DDR5-6400)
 - **GPU:** 8 x NVIDIA RTX PRO 6000 Blackwell Server Edition (96 GB each)
 
-One such server trains the default configuration at about 10.5 million agent samples per second (SPS): a full run of 1 trillion steps takes about 26 hours. For comparison this is ~8x faster than the original GIGAFLOW training which achieved 1.2 million SPS on an 8x A100 server. As of November 2026, 8x RTX PRO 6000 instances and 8x A100 (80GB) instances cost roughly the same on cloud providers.
+One such server trains the default configuration at about 10.5 million agent samples per second (SPS): a full run of 1 trillion steps takes about 26 hours. For comparison this is ~9x faster than the original GIGAFLOW training which achieved 1.2 million SPS on an 8x A100 server. As of November 2026, 8x RTX PRO 6000 instances and 8x A100 (80GB) instances cost roughly the same on cloud providers.
 
 The closest cloud instances with the same GPU:
 
 - **Google Cloud `g4-standard-384`:** 8 GPUs, 384 vCPUs (AMD EPYC Turin), 1,440 GB RAM.
 - **AWS `g7e.48xlarge`:** 8 GPUs, 192 vCPUs (Intel Xeon Emerald Rapids), 2,048 GiB RAM.
 
-On the Google Cloud instance we reached a 10 million SPS after some tuning. The AWS instance is untested: it has
+On the Google Cloud instance we reached 10 million SPS after some tuning. The AWS instance is untested: it has
 half as many vCPUs (a vCPU is one hardware thread) and the simulator runs on the CPU, so its SPS may be lower.
 
 The fused encoder kernels (`opengigaflow/ocean/cuda_slot_encoder.py`) are compiled at run time for the installed
 GPU, but their tile sizes and shared-memory layout are hand-tuned for the GPU above. On a different GPU model it
 is worth letting a coding agent retune them: `tests/unit_tests/test_fused_slot_encoder.py` checks the kernels
 against the PyTorch reference, and the `SPS` and `MFU_train` values logged during training show the effect.
-`policy.fused_slot_encoder=false` turns the kernels off and runs the model in plain PyTorch. The Pytorch implementation is significantly (about 2x) slower than the custom CUDA implementation.
+The kernels need the `cuda-bindings` package, which recent PyTorch Linux wheels install automatically; with an older
+or custom PyTorch build, run `uv pip install cuda-bindings`.
+`policy.fused_slot_encoder=false` turns the kernels off and runs the model in plain PyTorch. The PyTorch implementation is significantly (about 2x) slower than the custom CUDA implementation.
 
 ## Debug
 
 ```bash
-# Debug build (-O0, -g) with address, undefined-behavior and leak sanitizers
+# Debug build (-O0, -g); the simulator binding gets address, undefined-behavior and (not on macOS) leak sanitizers
 DEBUG=1 python setup.py build_ext --inplace --force
 
 # Build only the simulator binding, without the torch training extension
@@ -323,6 +331,9 @@ Step-through debugging of the C and Python code in VS Code:
 ## Tests
 
 ```bash
+# The Python suites need pytest, which the install above does not pull in
+uv pip install pytest
+
 # Run the local suites: Python unit tests, eval integration tests, C sim tests.
 # Rebuilds the C extension automatically when a .c/.h file changed.
 make test
