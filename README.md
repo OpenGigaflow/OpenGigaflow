@@ -87,7 +87,8 @@ torchrun --standalone --nnodes=1 --nproc-per-node=8 -m opengigaflow.rl train tra
 
 On SLURM, `RUN_NAME=<run> sbatch scripts/slurm/train.sh` trains one run on the nodes of its allocation and then
 runs the self-play evaluation; its arguments are config overrides in the Hydra syntax. The SLURM jobs write their
-logs to `experiments/logs/`, which must exist before submitting: `mkdir -p experiments/logs`.
+logs to `experiments/logs/`, which must exist before submitting: `mkdir -p experiments/logs`. Submitting sweeps
+from inside a Singularity container is described in [docs/cluster_training.md](docs/cluster_training.md).
 
 ## Evaluation
 
@@ -331,8 +332,8 @@ Step-through debugging of the C and Python code in VS Code:
 ## Tests
 
 ```bash
-# The Python suites need pytest, which the install above does not pull in
-uv pip install pytest
+# The Python suites need pytest, which the plain install does not pull in
+uv pip install -e ".[test]"
 
 # Run the local suites: Python unit tests, eval integration tests, C sim tests.
 # Rebuilds the C extension automatically when a .c/.h file changed.

@@ -5,8 +5,8 @@ Activate venv before `python`/`opengigaflow`: `source .venv/bin/activate`
 ## Structure
 - `opengigaflow/ocean/drive/`: `drive.h` (sim core), `binding.c` (C-ext), `drive.py` (Gym wrapper)
 - `opengigaflow/ocean/`: `env_binding.h` (C env utils), `torch.py` (NN)
-- Root: `rl.py` (PPO loop), `models.py` (policies)
-- `config/`: monolithic Hydra YAML — `opengigaflow.yaml` (OpenGigaFlow)
+- `opengigaflow/`: `rl.py` (PPO loop)
+- `opengigaflow/config/`: monolithic Hydra YAML — `opengigaflow.yaml` (OpenGigaFlow)
 
 ## Commands
 - **Rebuild C (mandatory after .c/.h change):** `python setup.py build_ext --inplace --force`

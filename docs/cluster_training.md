@@ -6,8 +6,8 @@ How to run OpenGigaFlow training on a SLURM cluster. This is written with the NY
 
 ```bash
 # One-time per cluster: create the singularity overlay and install deps
-# into the venv (this also installs submitit and the other submission
-# deps as part of the project's pyproject.toml).
+# into the venv (the install step also installs submitit and the other
+# submission deps).
 ./scripts/setup_container.sh create-overlay
 sbatch --account=<acct> --gres=gpu:1 --cpus-per-task=8 --mem=32gb --time=60 \
     --wrap "./scripts/setup_container.sh install"
@@ -31,6 +31,10 @@ python scripts/submit_cluster.py \
     --args train.checkpoint_interval=250 env.simulation_mode=gigaflow # use this to override config args
 ```
 
+The paths `/scratch/$USER/venvs/pufferdrive` and `/scratch/$USER/images/PufferDrive/` used throughout this guide
+are the defaults of `scripts/setup_container.sh` and `scripts/submit_cluster.py`. Override them with `VENV_PATH`
+and `OVERLAY_PATH` (`--container_overlay` for `submit_cluster.py`).
+
 ## Container model
 
 OpenGigaFlow on Greene runs inside a singularity container. The container provides
@@ -46,7 +50,7 @@ singularity exec --nv \
     bash -c '
         source /scratch/$USER/venvs/pufferdrive/bin/activate
         export PYTHONNOUSERSITE=1
-        cd /scratch/$USER/code/PufferDrive
+        cd /path/to/OpenGigaflow
         <your command>
     '
 ```
@@ -143,11 +147,8 @@ sbatch --account=<general-account> --partition=cpu_short \
   cuda12.8.1 sif ships `libnccl 2.25.1` in `/usr/lib`, but torch ≥ 2.10 calls
   `ncclCommShrink` from NCCL ≥ 2.27.5. torch's own NCCL 2.27.5 sits in
   `site-packages/nvidia/nccl/lib/` and needs to win the loader search.
-  `setup_container.sh install`/`rebuild` patches `/ext3/env.sh` to prepend that
-  dir to `LD_LIBRARY_PATH`; existing overlays from before that patch need the
-  same line appended to `/ext3/env.sh`.
-- **`-lomp5` link errors on Linux** with conda-forge openmp. The default is for
-  older Intel OpenMP packaging. `setup.py` honors `OMP_LIB="-L$prefix/lib -lomp"`.
+  `setup_container.sh install`/`rebuild` patches the venv's `bin/activate` to
+  prepend that dir to `LD_LIBRARY_PATH`, so every activation picks it up.
 - **`du /ext3` undercounts** when the overlay has cruft outside `upper/ext3/`
   (e.g. failed pip installs that wrote to `/usr/local/lib/...` end up in
   `upper/usr/local/` and aren't visible to apptainer's view). Use
@@ -168,7 +169,7 @@ choose which GPU you land on. `_general` accounts queue across L40S
 an H100, every CUDA call into the extension dies with
 `no kernel image is available for execution on the device`.
 
-Setting `TORCH_CUDA_ARCH_LIST="8.0;8.9;9.0"` covers A100 / L40S+H100 / H200
+Setting `TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"` covers A100 / L40S+H100 / H200
 in one fat binary — the build is a bit slower (three variants instead of
 one) and the `.so` is a bit larger, but the resulting binary runs on every
 GPU Greene routes you to.

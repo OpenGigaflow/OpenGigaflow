@@ -25,7 +25,7 @@ test = [
 opengigaflow = "opengigaflow.rl:main"
 
 [build-system]
-requires = ["setuptools", "wheel", "numpy<2.0", "torch"]
+requires = ["setuptools", "wheel", "numpy>=2.0", "torch"]
 build-backend = "setuptools.build_meta"
 
 [tool.uv]
