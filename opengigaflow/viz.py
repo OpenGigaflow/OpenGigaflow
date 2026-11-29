@@ -374,7 +374,10 @@ def render_interactive_replay_zlib(replay_path, filename):
         #view-bar input[type=range] { width:70px; accent-color:var(--accent); }
         #viewHint { color:var(--muted); max-width:330px; }
         [data-box-style] #hud-global, [data-box-style] #hud-telemetry, [data-box-style] #viewHint { display:none !important; }
-        [data-box-style] #obs-container { width:210px; height:210px; min-width:150px; min-height:150px; }
+        html:not([data-box-style]) #btnBoxObs { display:none; }
+        [data-box-style] #view-bar .zx { display:none; }
+        [data-box-style] #controls { left:14px; transform:none; }
+        [data-box-style] #obs-container { bottom:72px; width:210px; height:210px; min-width:150px; min-height:150px; }
         [data-box-style] #obs-title span, [data-box-style] #obs-title .obs-tool:not(:last-child) { display:none; }
         .step-counter { font-size:12px; min-width:90px; text-align:center; }
         #obs-container { position:absolute; left:14px; bottom:16px; width:390px; height:390px; min-width:250px; min-height:250px; max-width:92vw; max-height:86vh; display:none; overflow:hidden; resize:both; border-radius:10px; }
@@ -440,6 +443,7 @@ def render_interactive_replay_zlib(replay_path, filename):
             <button type="button" id="btnRotate" class="btn" onclick="toggleRotateMode()" title="Rotate with a plain left-drag (R)">rotate</button>
             <button type="button" class="btn" onclick="topView()" title="Top view (T)">top</button>
             <button type="button" id="btnBoxes" class="btn" onclick="toggleBoxStyle()" title="Solid boxes on a dark map (B)">boxes</button>
+            <button type="button" id="btnBoxObs" class="btn" onclick="toggleBoxObs()" title="The followed car's ego-centric observation (O)">observation</button>
             <label class="zx">z <input type="range" min="1" max="10" step="1" value="1" oninput="setZExaggeration(this.value)"><span id="zxVal">1x</span></label>
             <span id="viewHint"></span>
         </div>
@@ -479,7 +483,7 @@ __PAYLOAD_CHUNKS__
         const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', road:'#2d2d31', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
         const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
-        let boxStyle = false, boxGL = null, boxGLFailed = false;
+        let boxStyle = false, boxObsOpen = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
         let expertAgentIndices = new Set();
@@ -762,7 +766,7 @@ self.onmessage = async event => {
         function toggleObsLimits(e){ if(e) e.stopPropagation(); obsShowLimits=!obsShowLimits; document.getElementById('obsLimitBtn').classList.toggle('on', obsShowLimits); draw(true); }
         function toggleObsSize(e){ if(e) e.stopPropagation(); const p=document.getElementById('obs-container'), b=e ? e.currentTarget : null; obsExpanded=!obsExpanded; p.style.width=obsExpanded?'680px':''; p.style.height=obsExpanded?'680px':''; if(b) b.textContent=obsExpanded?'Collapse':'Expand'; resizeObsCanvas(); draw(true); }
         function searchAgent(){ const id=parseInt(document.getElementById('agentSearch').value); if(!isNaN(id)){ followedId=id; play=false; updateBtn(); draw(true); } }
-        document.addEventListener('keydown', e => { if(!H || e.target.tagName === 'INPUT') return; if(e.code === 'Space'){ toggle(); e.preventDefault(); } if(e.code === 'ArrowRight'){ play=false; updateBtn(); step=Math.min(step+1,frameMax()); draw(true); } if(e.code === 'ArrowLeft'){ play=false; updateBtn(); step=Math.max(step-1,0); draw(true); } if(e.code === 'Escape'){ followedId=null; isEgoCam=false; draw(true); } if(e.code === 'KeyG'){ showGhost=!showGhost; draw(true); } if(e.code === 'KeyV'){ toggleView(); } if(e.code === 'KeyR'){ toggleRotateMode(); } if(e.code === 'KeyB'){ toggleBoxStyle(); } if(e.code === 'KeyT'){ topView(); } if(is3D() && (e.code === 'KeyQ' || e.code === 'KeyE')){ cam.yaw += (e.code === 'KeyQ' ? -1 : 1) * KEY_ROTATE_STEP; updateViewBar(); draw(true); } if(is3D() && (e.code === 'KeyW' || e.code === 'KeyS')){ cam.pitch = Math.max(0, Math.min(MAX_PITCH, cam.pitch + (e.code === 'KeyW' ? 1 : -1) * KEY_ROTATE_STEP)); updateViewBar(); draw(true); } });
+        document.addEventListener('keydown', e => { if(!H || e.target.tagName === 'INPUT') return; if(e.code === 'Space'){ toggle(); e.preventDefault(); } if(e.code === 'ArrowRight'){ play=false; updateBtn(); step=Math.min(step+1,frameMax()); draw(true); } if(e.code === 'ArrowLeft'){ play=false; updateBtn(); step=Math.max(step-1,0); draw(true); } if(e.code === 'Escape'){ followedId=null; isEgoCam=false; draw(true); } if(e.code === 'KeyG'){ showGhost=!showGhost; draw(true); } if(e.code === 'KeyV'){ toggleView(); } if(e.code === 'KeyR'){ toggleRotateMode(); } if(e.code === 'KeyB'){ toggleBoxStyle(); } if(e.code === 'KeyO' && boxStyle){ toggleBoxObs(); } if(e.code === 'KeyT'){ topView(); } if(is3D() && (e.code === 'KeyQ' || e.code === 'KeyE')){ cam.yaw += (e.code === 'KeyQ' ? -1 : 1) * KEY_ROTATE_STEP; updateViewBar(); draw(true); } if(is3D() && (e.code === 'KeyW' || e.code === 'KeyS')){ cam.pitch = Math.max(0, Math.min(MAX_PITCH, cam.pitch + (e.code === 'KeyW' ? 1 : -1) * KEY_ROTATE_STEP)); updateViewBar(); draw(true); } });
         c.addEventListener('contextmenu', e => e.preventDefault());
         c.onwheel = e => { e.preventDefault(); const factor = Math.exp(-e.deltaY * .001); if (is3D()) { const r=c.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; setProjection(lastTarget); const before = groundOffset(sx, sy); cam.z *= factor; const after = groundOffset(sx, sy); if (before && after && followedId === null) { cam.x += before[0]-after[0]; cam.y += before[1]-after[1]; } } else cam.z *= factor; draw(true); };
         c.onmousedown = e => { if(!H) return; const r=c.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; const orbit = e.button === 1 || e.button === 2 || e.shiftKey || (rotateMode && e.button === 0); if (orbit) { e.preventDefault(); if (!is3D()) enter3D(); dragMode='orbit'; cam.drag=true; cam.lx=e.clientX; cam.ly=e.clientY; draw(true); return; } if (e.button !== 0) return; const hit = pickAgent(sx, sy); if(hit !== null){ followedId=hit; cam.drag=false; } else { followedId=null; isEgoCam=false; dragMode='pan'; cam.drag=true; cam.lx=e.clientX; cam.ly=e.clientY; if (is3D()) { setProjection(null); cam.g0 = groundOffset(sx, sy); cam.t0 = [cam.x, cam.y]; } } draw(true); };
@@ -1035,7 +1039,7 @@ self.onmessage = async event => {
             });
             const warnKey = warnings.join('|'), warnRow = document.getElementById('warn-row');
             if (warnKey !== lastWarnKey) { lastWarnKey = warnKey; warnRow.style.display = warnings.length ? 'flex' : 'none'; warnRow.innerHTML = warnings.map(w=>`<span class="warn-chip">${w}</span>`).join(''); }
-            const obs = decodeObs(f, agent.slot); if (obs) { obsBox.style.display='block'; drawObs(obs, {l:agent.l*H.scales.meters_to_position, w:agent.w*H.scales.meters_to_position}); } else obsBox.style.display='none';
+            const obs = (boxStyle && !boxObsOpen) ? null : decodeObs(f, agent.slot); if (obs) { obsBox.style.display='block'; drawObs(obs, {l:agent.l*H.scales.meters_to_position, w:agent.w*H.scales.meters_to_position}); } else obsBox.style.display='none';
         }
         // 3D: perspective orbit camera around (cam.x, cam.y, cam.cz); cam.z stays the px-per-metre scale at the target
         let P_ca = 1, P_sa = 0, P_cb = 1, P_sb = 0, P_D = 1, P_cy = .5;
@@ -1325,6 +1329,7 @@ self.onmessage = async event => {
         function topView() { if (!is3D()) return; cam.pitch = 0; cam.yaw = 0; updateViewBar(); draw(true); }
         function toggleRotateMode() { rotateMode = !rotateMode; updateViewBar(); }
         function toggleBoxStyle() { boxStyle = !boxStyle; document.documentElement.toggleAttribute('data-box-style', boxStyle); if (boxStyle !== darkMode) toggleTheme(); if (boxStyle && !is3D()) enter3D(); updateViewBar(); draw(true); }
+        function toggleBoxObs() { boxObsOpen = !boxObsOpen; updateViewBar(); draw(true); }
         function startBoxChase() {
             const active = getFrameAgents(0).filter(a => a.type === 1 && a.c !== STATIC_AGENT_COLOR);
             if (!active.length) return;
@@ -1339,6 +1344,7 @@ self.onmessage = async event => {
             b3.classList.toggle('on', is3D()); b3.textContent = is3D() ? '3D' : '2D';
             br.classList.toggle('on', rotateMode);
             document.getElementById('btnBoxes').classList.toggle('on', boxStyle);
+            document.getElementById('btnBoxObs').classList.toggle('on', boxObsOpen);
             zx.textContent = cam.zx + 'x';
             hint.textContent = is3D() ? `tilt ${deg(cam.pitch)}° yaw ${deg(cam.yaw)}° · rotate: right/middle-drag, R+drag or Q/E W/S · T top · V 2D` : 'V or right-drag: 3D';
         }
