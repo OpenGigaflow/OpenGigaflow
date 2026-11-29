@@ -476,7 +476,7 @@ __PAYLOAD_CHUNKS__
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
         const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', road:'#2d2d31', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
@@ -589,7 +589,7 @@ self.onmessage = async event => {
             updateBtn();
             document.getElementById('loading-overlay').style.display = 'none';
             window.onresize();
-            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); if (location.hash === BOX_HASH) startBoxChase(); draw(true); });
+            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); if (location.hash !== CLASSIC_HASH) startBoxChase(); draw(true); });
         }
         initReplay().catch(err => { console.error(err); document.getElementById('load-text').textContent = 'Replay load failed. See console.'; });
 
@@ -1327,7 +1327,7 @@ self.onmessage = async event => {
             const active = getFrameAgents(0).filter(a => a.type === 1 && a.c !== STATIC_AGENT_COLOR);
             if (!active.length) return;
             if (!boxStyle) toggleBoxStyle();
-            followedId = active[0].id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
+            followedId = (active.find(a => a.slot === 0) || active[0]).id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
         }
         function setZExaggeration(v) { cam.zx = Math.max(1, Math.min(10, Number(v) || 1)); updateViewBar(); draw(true); }
         function updateViewBar() {

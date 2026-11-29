@@ -15,7 +15,7 @@ import opengigaflow.viz
 
 ZLIB_REPLAY_DIR_NAME = "replays_zlib"
 ZLIB_REPLAY_SUFFIX = ".replay.zlib"
-OBSERVATION_AGENT_MODES = ("all", "infracting")
+OBSERVATION_AGENT_MODES = ("all", "infracting", "first")
 INFRACTION_METRIC_INDICES = tuple(
     opengigaflow.viz.METRIC_LABELS.index(name) for name in ("collision", "offroad", "red_light", "stop_sign")
 )
@@ -142,6 +142,8 @@ class EvalReplayCapture:
             replay[replay_key] = history_values[:episode_length, global_agent_start:global_agent_end]
         if self.capture_observations and self.observation_agents == "infracting":
             keep_observations_of_infracting_agents(replay)
+        if self.capture_observations and self.observation_agents == "first":
+            keep_observations_of_first_agent(replay)
         replay_stem = _eval_replay_stem(summary, self.episode_id_offset + episode_id)
         replay_path = os.path.abspath(os.path.join(self.replay_output_dir, f"{replay_stem}{ZLIB_REPLAY_SUFFIX}"))
         self.pending_replays.append((replay_environment["scenario"], replay, replay_path))
@@ -166,10 +168,21 @@ def keep_observations_of_infracting_agents(replay):
     """Zero obs and pool winners of agents without an infraction (~4x smaller page); kept: replay["obs_agents"]."""
     metrics = np.asarray(replay["metrics_f32"])
     infracting = np.any(metrics[:, :, list(INFRACTION_METRIC_INDICES)] > 0, axis=(0, 2))
-    replay["obs_agents"] = np.flatnonzero(infracting).tolist()
+    _zero_observations_except(replay, infracting)
+
+
+def keep_observations_of_first_agent(replay):
+    """Zero obs and pool winners of every agent but the first one, the agent a replay page follows when it opens."""
+    kept = np.zeros(np.asarray(replay["metrics_f32"]).shape[1], dtype=bool)
+    kept[0] = True
+    _zero_observations_except(replay, kept)
+
+
+def _zero_observations_except(replay, kept_agent_mask):
+    replay["obs_agents"] = np.flatnonzero(kept_agent_mask).tolist()
     for replay_key in ["obs"] + [key for key in replay if key.startswith(POOL_CHUNK_PREFIX)]:
         if replay.get(replay_key) is not None:
-            replay[replay_key][:, ~infracting] = 0
+            replay[replay_key][:, ~kept_agent_mask] = 0
 
 
 def _render_eval_replays(episode_summaries, out_dir, keep_zlib_replays, max_renderer_count=None):

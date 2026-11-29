@@ -183,6 +183,17 @@ def test_infracting_mode_keeps_only_the_infracting_agents_observations(tmp_path)
     assert replay["value"].all()  # the small per-agent chunks stay
 
 
+def test_first_mode_keeps_only_the_first_agents_observations(tmp_path):
+    capture = _capture(tmp_path, "first")
+    capture.policy_history = {"obs": np.ones((4, 2, 3), np.float16), "pool_lane": np.ones((4, 2, 5), np.int16)}
+    capture.policy_history_frame_count = 4
+    capture.queue_replay(_bundle_summary(colliding_agent=1), 0)
+    replay = capture.pending_replays[0][1]
+    assert replay["obs_agents"] == [0]
+    assert replay["obs"][:, 0].all() and not replay["obs"][:, 1].any()
+    assert replay["pool_lane"][:, 0].all() and not replay["pool_lane"][:, 1].any()
+
+
 def test_all_mode_keeps_every_agents_observations(tmp_path):
     capture = _capture(tmp_path, "all")
     capture.policy_history = {"obs": np.ones((4, 2, 3), np.float16)}
