@@ -482,6 +482,7 @@ __PAYLOAD_CHUNKS__
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
         const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', road:'#2d2d31', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
+        const AGENT_TELEPORT_METERS = 10;
         const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false, boxObsOpen = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
@@ -584,6 +585,7 @@ self.onmessage = async event => {
             if (C.obs && H.obs_layout === "agent_dim_frame_delta") { const T = H.frames, o = C.obs; for (let row = 0; row < o.length; row += T) for (let t = row + 1; t < row + T; t++) o[t] += o[t-1]; }
             F = {af:H.chunks.agent_f32.shape[2], ai:H.chunks.agent_i32.shape[2], mf:H.chunks.metrics_f32.shape[2], tf:H.chunks.traffic_i16.shape[2], gf:H.chunks.goals_f32 ? H.chunks.goals_f32.shape[2] : 0, rf:H.chunks.rewards_f32 ? H.chunks.rewards_f32.shape[2] : 0, cf:H.chunks.coefs_f32 ? H.chunks.coefs_f32.shape[2] : 0};
             expertAgentIndices = new Set(H.expert_indices);
+            smoothAgentHeights();
             document.getElementById('meta-map').textContent = String(H.map_name).split('/').pop();
             document.getElementById('meta-id').textContent = H.scenario_id || "-";
             document.getElementById('meta-agents').textContent = H.active_count + ' / ' + H.total_agents;
@@ -709,6 +711,23 @@ self.onmessage = async event => {
             }
             if (a.partnerBlindnessActive) {
                 drawPerturbationOutline(a, PARTNER_BLINDNESS_OUTLINE_COLOR, [6, 4], a.phantomBrakingActive ? 7 : 3);
+            }
+        }
+        function smoothAgentHeights() {
+            // The sim logs each car's height as that of its nearest lane point, a staircase; ramp between the steps.
+            const T = H.frames, cap = H.agent_cap, f32 = C.agent_f32, i32 = C.agent_i32;
+            const at = (t, idx) => (t * cap + idx) * F.af, live = (t, idx) => i32[(t * cap + idx) * F.ai + 2] !== 0;
+            for (let idx = 0; idx < cap; idx++) {
+                let t = 0;
+                while (t < T) {
+                    if (!live(t, idx)) { t++; continue; }
+                    let end = t + 1;
+                    while (end < T && live(end, idx) && Math.hypot(f32[at(end, idx)] - f32[at(end - 1, idx)], f32[at(end, idx) + 1] - f32[at(end - 1, idx) + 1]) < AGENT_TELEPORT_METERS) end++;
+                    const knots = [];
+                    for (let runStart = t; runStart < end;) { let runEnd = runStart + 1; const z = f32[at(runStart, idx) + 2]; while (runEnd < end && f32[at(runEnd, idx) + 2] === z) runEnd++; knots.push([(runStart + runEnd - 1) / 2, z]); runStart = runEnd; }
+                    for (let k = 0; k + 1 < knots.length; k++) { const [t0, z0] = knots[k], [t1, z1] = knots[k + 1]; for (let u = Math.ceil(t0); u <= t1; u++) f32[at(u, idx) + 2] = z0 + (z1 - z0) * (u - t0) / (t1 - t0); }
+                    t = end;
+                }
             }
         }
         function agentAt(frame, idx) {
