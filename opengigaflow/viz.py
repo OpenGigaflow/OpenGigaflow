@@ -370,7 +370,7 @@ def render_interactive_replay_zlib(replay_path, filename):
         #view-bar .zx { display:flex; gap:4px; align-items:center; color:var(--muted); }
         #view-bar input[type=range] { width:70px; accent-color:var(--accent); }
         #viewHint { color:var(--muted); max-width:330px; }
-        [data-box-style] #hud-global, [data-box-style] #hud-telemetry, [data-box-style] #obs-container, [data-box-style] #viewHint { display:none !important; }
+        [data-box-style] #hud-global, [data-box-style] #hud-telemetry, [data-box-style] #viewHint { display:none !important; }
         .step-counter { font-size:12px; min-width:90px; text-align:center; }
         #obs-container { position:absolute; left:14px; bottom:16px; width:390px; height:390px; min-width:250px; min-height:250px; max-width:92vw; max-height:86vh; display:none; overflow:hidden; resize:both; border-radius:10px; }
         #obs-title { position:absolute; top:0; left:0; right:0; z-index:2; display:flex; gap:6px; align-items:center; padding:6px 10px; background:var(--surface); border-bottom:1px solid var(--border); color:var(--muted); font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; cursor:grab; }
@@ -470,9 +470,9 @@ __PAYLOAD_CHUNKS__
         let viewMode = '2d', rotateMode = false, dragMode = null, lastTarget = null, mapLayer = null, mapLayerKey = '', mapZMean = 0, RP = 2, roadRangesById = new Map();
         const FOV_DEG = 50, NEAR_FRACTION = 0.05, MAX_PITCH = 80 * Math.PI / 180, DEFAULT_PITCH = 55 * Math.PI / 180, ORBIT_RAD_PER_PX = 0.008, KEY_ROTATE_STEP = 5 * Math.PI / 180, AGENT_PICK_PX = 18;
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
-        const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98'};
+        const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, MAX_DASHES_PER_SEGMENT = 4096;
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
@@ -1149,8 +1149,25 @@ self.onmessage = async event => {
             ctx.fillStyle = BOX_COLORS.bg; ctx.fillRect(0, 0, c.width, farY);
             ctx.fillStyle = fog; ctx.fillRect(0, farY, c.width, fadeY - farY);
         }
-        function drawBoxScene(f) {
+        // the followed agent's own observation, moved from its ego frame onto the road: lanes, boundaries, partners
+        function drawBoxObservation(f, target) {
+            const obs = decodeObs(f, target.slot);
+            if (!obs) return;
+            const metersPerUnit = 1 / H.scales.meters_to_position, ch = Math.cos(target.h), sh = Math.sin(target.h), near = NEAR_FRACTION * P_D, far = farDepth();
+            const toWorld = (obsX, obsY) => { const ahead = obsY * metersPerUnit, left = -obsX * metersPerUnit; return [target.x + ahead * ch - left * sh, target.y + ahead * sh + left * ch]; };
+            const strokeRows = (rows, color) => {
+                ctx.strokeStyle = color; ctx.lineWidth = BOX_OBS_LINE_WIDTH_PX; ctx.beginPath();
+                for (const r of rows) { const hx = r[3] * r[2] / 2, hy = r[4] * r[2] / 2, a = toWorld(r[0] - hx, r[1] - hy), b = toWorld(r[0] + hx, r[1] + hy); traceCamSegment(ctx, camPoint(a[0], a[1], target.z), camPoint(b[0], b[1], target.z), near, far, false); }
+                ctx.stroke();
+            };
+            strokeRows(obs.lanes, BOX_COLORS.obsLane);
+            strokeRows(obs.bounds, BOX_COLORS.obsBoundary);
+            ctx.strokeStyle = BOX_COLORS.obsPartner; ctx.lineWidth = BOX_OBS_LINE_WIDTH_PX;
+            for (const partner of obs.partners) { const center = toWorld(partner.x, partner.y); if (tracePolygon(boxCorners(center[0], center[1], target.z, target.h + partner.h - Math.PI / 2, partner.l * metersPerUnit, partner.w * metersPerUnit, BOX_OBS_PARTNER_PAD_METERS))) ctx.stroke(); }
+        }
+        function drawBoxScene(f, target) {
             drawBoxFog();
+            if (target) drawBoxObservation(f, target);
             const fogged = P_sb >= BOX_FOG_MIN_PITCH_SIN, far = P_D + BOX_FAR_METERS, fadeSpan = BOX_FAR_METERS - BOX_FADE_START_METERS;
             const agents = getFrameAgents(f).map(a => [a, projDepth(a.x, a.y)]).filter(([, depth]) => !fogged || depth < far);
             agents.sort((p, q) => q[1] - p[1]);
@@ -1176,15 +1193,18 @@ self.onmessage = async event => {
             ctx.setTransform(1, 0, 0, 1, 0, 0);
             ctx.fillStyle = boxStyle ? BOX_COLORS.bg : colors.bg; ctx.fillRect(0, 0, c.width, c.height);
             ctx.drawImage(mapLayerFor(colors), 0, 0);
-            if (boxStyle) { drawBoxScene(f); return; }
             ctx.lineCap = 'round';
-            if (target && target.cl >= 0) { strokeRoad3D(target.cl, 'rgba(255,255,255,.35)', 5); strokeRoad3D(target.cl, colors.accent, 4); }
-            drawGhosts3D(f);
-            for (const a of getFrameAgents(f)) drawAgent3D(a, f, colors);
+            if (boxStyle) drawBoxScene(f, target);
+            else {
+                if (target && target.cl >= 0) { strokeRoad3D(target.cl, 'rgba(255,255,255,.35)', 5); strokeRoad3D(target.cl, colors.accent, 4); }
+                drawGhosts3D(f);
+                for (const a of getFrameAgents(f)) drawAgent3D(a, f, colors);
+            }
             ctx.lineCap = 'butt';
             for (let i = 0; i < H.traffic_static_count; i++) {
                 const t = trafficAt(f, i); if (!t) continue;
                 const sl = t.stop_line, s0 = proj(sl[0], sl[1], sl[2]), s1 = proj(sl[3], sl[4], sl[5]); if (!s0 || !s1) continue;
+                if (boxStyle && P_sb >= BOX_FOG_MIN_PITCH_SIN && projDepth(sl[0], sl[1]) > P_D + BOX_FADE_START_METERS) continue;
                 if (t.type === 1) { ctx.strokeStyle = trafficColor(t); ctx.lineWidth = 3; ctx.setLineDash([]); } else { ctx.strokeStyle = t.type === 2 ? '#ff0000' : '#ffd700'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); }
                 ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke(); ctx.setLineDash([]);
             }
