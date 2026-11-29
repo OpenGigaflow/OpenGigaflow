@@ -579,6 +579,7 @@ self.onmessage = async event => {
             const headerLen = new DataView(buf).getUint32(0, true), dataStart = 4 + headerLen + ((-(4 + headerLen)) & 3);
             H = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, headerLen)));
             for (const [name, m] of Object.entries(H.chunks)) { const ArrayType = TYPED_ARRAYS[m.dtype]; C[name] = ArrayType ? new ArrayType(buf, dataStart + m.offset, m.nbytes / ArrayType.BYTES_PER_ELEMENT) : new Uint8Array(0); } // unknown dtype: empty chunk
+            if (!C.obs) document.getElementById('btnBoxObs').style.display = 'none';
             if (C.obs && !C.obs_scale) C.obs_scale = new Float32Array(H.obs_dim).fill(H.obs_scale === undefined ? 1 : H.obs_scale); // pre-per-dim replays
             if (C.obs && H.obs_layout === "agent_dim_frame_delta") { const T = H.frames, o = C.obs; for (let row = 0; row < o.length; row += T) for (let t = row + 1; t < row + T; t++) o[t] += o[t-1]; }
             F = {af:H.chunks.agent_f32.shape[2], ai:H.chunks.agent_i32.shape[2], mf:H.chunks.metrics_f32.shape[2], tf:H.chunks.traffic_i16.shape[2], gf:H.chunks.goals_f32 ? H.chunks.goals_f32.shape[2] : 0, rf:H.chunks.rewards_f32 ? H.chunks.rewards_f32.shape[2] : 0, cf:H.chunks.coefs_f32 ? H.chunks.coefs_f32.shape[2] : 0};
