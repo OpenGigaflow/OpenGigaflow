@@ -312,6 +312,9 @@ def render_interactive_replay_zlib(replay_path, filename):
         * { box-sizing:border-box; }
         body { margin:0; overflow:hidden; background:var(--bg); color:var(--text); font:13px/1.45 system-ui,"Segoe UI",sans-serif; user-select:none; }
         canvas#c { display:block; width:100vw; height:100vh; cursor:crosshair; }
+        canvas#gl { position:absolute; left:0; top:0; width:100vw; height:100vh; display:none; }
+        [data-box-gl] canvas#gl { display:block; }
+        [data-box-gl] canvas#c { position:relative; }
         #ui-layer { position:absolute; inset:0; pointer-events:none; z-index:10; }
         .panel { background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:var(--shadow); pointer-events:auto; backdrop-filter:blur(10px); }
         #loading-overlay { position:absolute; inset:0; z-index:9999; display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center; background:var(--bg); color:var(--muted); font-size:13px; letter-spacing:.04em; }
@@ -439,6 +442,7 @@ def render_interactive_replay_zlib(replay_path, filename):
             <span id="viewHint"></span>
         </div>
     </div>
+    <canvas id="gl"></canvas>
     <canvas id="c"></canvas>
 __PAYLOAD_CHUNKS__
     <script>
@@ -470,10 +474,10 @@ __PAYLOAD_CHUNKS__
         let viewMode = '2d', rotateMode = false, dragMode = null, lastTarget = null, mapLayer = null, mapLayerKey = '', mapZMean = 0, RP = 2, roadRangesById = new Map();
         const FOV_DEG = 50, NEAR_FRACTION = 0.05, MAX_PITCH = 80 * Math.PI / 180, DEFAULT_PITCH = 55 * Math.PI / 180, ORBIT_RAD_PER_PX = 0.008, KEY_ROTATE_STEP = 5 * Math.PI / 180, AGENT_PICK_PX = 18;
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
-        const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
+        const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', road:'#2d2d31', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
-        let boxStyle = false;
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
+        let boxStyle = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
         let expertAgentIndices = new Set();
@@ -1174,6 +1178,98 @@ self.onmessage = async event => {
             for (const [a, depth] of agents) { ctx.globalAlpha = fogged ? Math.min(1, (far - depth) / fadeSpan) : 1; drawAgentBox(a); }
             ctx.globalAlpha = 1;
         }
+        // WebGL path of the box style: a depth buffer and filled lane surfaces, so an upper road hides the one below it
+        const BOX_GL_VERTEX_SHADER = `
+            attribute vec3 a_pos; attribute vec2 a_normal; attribute float a_side; attribute vec4 a_color; attribute float a_dist;
+            uniform vec4 u_cam, u_rot, u_proj; uniform vec2 u_clip; uniform float u_linePx;
+            varying vec4 v_color; varying float v_dist, v_depth;
+            void main() {
+                vec2 r = a_pos.xy - u_cam.xy; float rz = (a_pos.z - u_cam.z) * u_cam.w;
+                float centreDepth = u_proj.z + (r.x * u_rot.y + r.y * u_rot.x) * u_rot.w - rz * u_rot.z;
+                r += a_normal * a_side * max(centreDepth, u_clip.x) * u_linePx;
+                float x1 = r.x * u_rot.x - r.y * u_rot.y, y1 = r.x * u_rot.y + r.y * u_rot.x;
+                float depth = u_proj.z + y1 * u_rot.w - rz * u_rot.z, up = y1 * u_rot.z + rz * u_rot.w;
+                float span = u_clip.y - u_clip.x;
+                gl_Position = vec4(u_proj.x * x1, u_proj.y * up + u_proj.w * depth, depth * (u_clip.y + u_clip.x) / span - 2.0 * u_clip.y * u_clip.x / span, depth);
+                v_color = a_color; v_dist = a_dist; v_depth = depth;
+            }`;
+        const BOX_GL_FRAGMENT_SHADER = `
+            precision mediump float;
+            uniform vec3 u_fog, u_bg; uniform vec2 u_dash;
+            varying vec4 v_color; varying float v_dist, v_depth;
+            void main() {
+                if (v_dist >= 0.0 && mod(v_dist, u_dash.y) > u_dash.x) discard;
+                float fade = u_fog.z > 0.5 ? clamp((v_depth - u_fog.x) / (u_fog.y - u_fog.x), 0.0, 1.0) : 0.0;
+                if (fade >= 1.0) discard;
+                gl_FragColor = vec4(mix(v_color.rgb, u_bg, fade), 1.0);
+            }`;
+        function hexRgb(hex, shade) { const v = parseInt(hex.slice(1), 16); return [(v >> 16) / 255 * shade, ((v >> 8) & 255) / 255 * shade, (v & 255) / 255 * shade]; }
+        function pushGLVertex(out, x, y, z, nx, ny, side, rgb, dist) { out.push(x, y, z, nx, ny, side, rgb[0], rgb[1], rgb[2], 1, dist); }
+        function pushGLQuad(out, a, b, cPt, d, rgb) { for (const p of [a, b, cPt, a, cPt, d]) pushGLVertex(out, p[0], p[1], p[2], 0, 0, 0, rgb, -1); }
+        function pushGLRibbon(out, a, b, nx, ny, halfWidthPx, rgb, distA, distB) {
+            for (const [p, side, dist] of [[a, -1, distA], [b, -1, distB], [b, 1, distB], [a, -1, distA], [b, 1, distB], [a, 1, distA]]) pushGLVertex(out, p[0], p[1], p[2], nx, ny, side * halfWidthPx, rgb, dist);
+        }
+        function buildBoxGLMap() {
+            const surface = [], lines = [], road = hexRgb(BOX_COLORS.road, 1), edge = hexRgb(BOX_COLORS.edge, 1), mark = hexRgb(BOX_COLORS.line, 1), halfLane = BOX_LANE_WIDTH_METERS / 2, halfLinePx = BOX_LINE_WIDTH_PX / 2;
+            let p = 0;
+            for (let i = 0; i < H.road_polyline_count; i++) {
+                const len = C.road_lengths[i], type = C.road_types[i];
+                let travelled = 0;
+                for (let j = 1; j < len; j++) {
+                    const o0 = (p + j - 1) * RP, o1 = (p + j) * RP, x0 = C.road_points[o0], y0 = C.road_points[o0 + 1], x1 = C.road_points[o1], y1 = C.road_points[o1 + 1];
+                    const z0 = RP > 2 ? C.road_points[o0 + 2] : 0, z1 = RP > 2 ? C.road_points[o1 + 2] : 0, length = Math.hypot(x1 - x0, y1 - y0);
+                    if (length <= 0) continue;
+                    const nx = -(y1 - y0) / length, ny = (x1 - x0) / length;
+                    if (type === 0) pushGLQuad(surface, [x0 - nx * halfLane, y0 - ny * halfLane, z0], [x1 - nx * halfLane, y1 - ny * halfLane, z1], [x1 + nx * halfLane, y1 + ny * halfLane, z1], [x0 + nx * halfLane, y0 + ny * halfLane, z0], road);
+                    else pushGLRibbon(lines, [x0, y0, z0 + BOX_LINE_LIFT_METERS], [x1, y1, z1 + BOX_LINE_LIFT_METERS], nx, ny, halfLinePx, type === 1 ? mark : edge, type === 1 ? travelled : -1, type === 1 ? travelled + length : -1);
+                    travelled += length;
+                }
+                p += len;
+            }
+            return {surface: new Float32Array(surface), lines: new Float32Array(lines)};
+        }
+        function initBoxGL() {
+            const g = document.getElementById('gl').getContext('webgl', {antialias: true, alpha: false});
+            if (!g) return null;
+            const compile = (kind, source) => { const s = g.createShader(kind); g.shaderSource(s, source); g.compileShader(s); if (!g.getShaderParameter(s, g.COMPILE_STATUS)) throw new Error(g.getShaderInfoLog(s)); return s; };
+            const program = g.createProgram();
+            g.attachShader(program, compile(g.VERTEX_SHADER, BOX_GL_VERTEX_SHADER)); g.attachShader(program, compile(g.FRAGMENT_SHADER, BOX_GL_FRAGMENT_SHADER)); g.linkProgram(program);
+            if (!g.getProgramParameter(program, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(program));
+            const map = buildBoxGLMap(), upload = data => { const buffer = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, buffer); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW); return {buffer, count: data.length / BOX_GL_VERTEX_FLOATS}; };
+            const uniforms = {}; for (const name of ['u_cam', 'u_rot', 'u_proj', 'u_clip', 'u_linePx', 'u_fog', 'u_bg', 'u_dash']) uniforms[name] = g.getUniformLocation(program, name);
+            const attributes = [['a_pos', 3], ['a_normal', 2], ['a_side', 1], ['a_color', 4], ['a_dist', 1]].map(([name, size]) => [g.getAttribLocation(program, name), size]);
+            return {g, program, uniforms, attributes, surface: upload(map.surface), lines: upload(map.lines), boxBuffer: g.createBuffer(), boxData: new Float32Array(H.agent_cap * BOX_GL_BOX_VERTICES * BOX_GL_VERTEX_FLOATS)};
+        }
+        function boxGLReady() {
+            if (boxGLFailed) return false;
+            if (!boxGL) { try { boxGL = initBoxGL(); } catch (err) { console.error(err); boxGL = null; } if (!boxGL) { boxGLFailed = true; return false; } }
+            return true;
+        }
+        function fillBoxGLAgents(f) {
+            const data = boxGL.boxData, out = [];
+            for (const a of getFrameAgents(f)) {
+                const color = boxColor(a), ch = Math.cos(a.h), sh = Math.sin(a.h), hl = a.l / 2, hw = a.w / 2, top = a.z + (BOX_HEIGHT_METERS[a.type] || BOX_DEFAULT_HEIGHT_METERS);
+                const corner = (u, v, z) => [a.x + u * ch - v * sh, a.y + u * sh + v * ch, z], base = [[-hl, -hw], [hl, -hw], [hl, hw], [-hl, hw]];
+                pushGLQuad(out, ...base.map(([u, v]) => corner(u, v, top)), hexRgb(color, BOX_FACE_SHADES.top));
+                for (let k = 0; k < 4; k++) { const [u0, v0] = base[k], [u1, v1] = base[(k + 1) % 4]; pushGLQuad(out, corner(u0, v0, a.z), corner(u1, v1, a.z), corner(u1, v1, top), corner(u0, v0, top), hexRgb(color, k % 2 ? BOX_FACE_SHADES.end : BOX_FACE_SHADES.side)); }
+            }
+            data.set(out);
+            return out.length / BOX_GL_VERTEX_FLOATS;
+        }
+        function renderBoxGL(f) {
+            const {g, program, uniforms, attributes} = boxGL, glCanvas = g.canvas, near = NEAR_FRACTION * P_D, fogged = P_sb >= BOX_FOG_MIN_PITCH_SIN, bg = hexRgb(BOX_COLORS.bg, 1), stride = BOX_GL_VERTEX_FLOATS * 4;
+            if (glCanvas.width !== c.width || glCanvas.height !== c.height) { glCanvas.width = c.width; glCanvas.height = c.height; }
+            g.viewport(0, 0, glCanvas.width, glCanvas.height); g.clearColor(bg[0], bg[1], bg[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.DEPTH_TEST); g.useProgram(program);
+            g.uniform4f(uniforms.u_cam, cam.x, cam.y, cam.cz, cam.zx); g.uniform4f(uniforms.u_rot, P_ca, P_sa, P_cb, P_sb);
+            g.uniform4f(uniforms.u_proj, cam.z * P_D * 2 / c.width, cam.z * P_D * 2 / c.height, P_D, 1 - 2 * P_cy);
+            g.uniform2f(uniforms.u_clip, near, P_D + BOX_GL_FAR_METERS); g.uniform1f(uniforms.u_linePx, 1 / (cam.z * P_D));
+            g.uniform3f(uniforms.u_fog, P_D + BOX_FADE_START_METERS, P_D + BOX_FAR_METERS, fogged ? 1 : 0); g.uniform3f(uniforms.u_bg, bg[0], bg[1], bg[2]); g.uniform2f(uniforms.u_dash, BOX_DASH_METERS[0], BOX_DASH_METERS[0] + BOX_DASH_METERS[1]);
+            const drawBuffer = (buffer, count) => { g.bindBuffer(g.ARRAY_BUFFER, buffer); let offset = 0; for (const [location, size] of attributes) { g.enableVertexAttribArray(location); g.vertexAttribPointer(location, size, g.FLOAT, false, stride, offset); offset += size * 4; } g.drawArrays(g.TRIANGLES, 0, count); };
+            g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(1, 1); drawBuffer(boxGL.surface.buffer, boxGL.surface.count); g.disable(g.POLYGON_OFFSET_FILL);
+            drawBuffer(boxGL.lines.buffer, boxGL.lines.count);
+            const boxVertexCount = fillBoxGLAgents(f);
+            g.bindBuffer(g.ARRAY_BUFFER, boxGL.boxBuffer); g.bufferData(g.ARRAY_BUFFER, boxGL.boxData, g.DYNAMIC_DRAW); drawBuffer(boxGL.boxBuffer, boxVertexCount);
+        }
         function drawGhosts3D(f) {
             if (!showGhost || !C.ghost_f32) return;
             const N = H.chunks.ghost_f32.shape[1];
@@ -1191,10 +1287,13 @@ self.onmessage = async event => {
         function draw3D(f, target, colors) {
             setProjection(target);
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.fillStyle = boxStyle ? BOX_COLORS.bg : colors.bg; ctx.fillRect(0, 0, c.width, c.height);
-            ctx.drawImage(mapLayerFor(colors), 0, 0);
+            const useGL = boxStyle && boxGLReady();
+            document.documentElement.toggleAttribute('data-box-gl', useGL);
+            if (useGL) { ctx.clearRect(0, 0, c.width, c.height); renderBoxGL(f); }
+            else { ctx.fillStyle = boxStyle ? BOX_COLORS.bg : colors.bg; ctx.fillRect(0, 0, c.width, c.height); ctx.drawImage(mapLayerFor(colors), 0, 0); }
             ctx.lineCap = 'round';
-            if (boxStyle) drawBoxScene(f, target);
+            if (useGL) { if (target) drawBoxObservation(f, target); }
+            else if (boxStyle) drawBoxScene(f, target);
             else {
                 if (target && target.cl >= 0) { strokeRoad3D(target.cl, 'rgba(255,255,255,.35)', 5); strokeRoad3D(target.cl, colors.accent, 4); }
                 drawGhosts3D(f);
@@ -1243,6 +1342,7 @@ self.onmessage = async event => {
         }
         function draw(force=false) {
             if(!H) return;
+            if (!boxStyle || !is3D()) document.documentElement.removeAttribute('data-box-gl');
             const f = Math.max(0, Math.min(frameMax(), Math.floor(step)));
             if(!force && f === lastDrawn) return;
             const target = followedId !== null ? findAgent(f, followedId) : null;
