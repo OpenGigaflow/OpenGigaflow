@@ -370,6 +370,7 @@ def render_interactive_replay_zlib(replay_path, filename):
         #view-bar .zx { display:flex; gap:4px; align-items:center; color:var(--muted); }
         #view-bar input[type=range] { width:70px; accent-color:var(--accent); }
         #viewHint { color:var(--muted); max-width:330px; }
+        [data-box-style] #hud-global, [data-box-style] #hud-telemetry, [data-box-style] #obs-container, [data-box-style] #viewHint { display:none !important; }
         .step-counter { font-size:12px; min-width:90px; text-align:center; }
         #obs-container { position:absolute; left:14px; bottom:16px; width:390px; height:390px; min-width:250px; min-height:250px; max-width:92vw; max-height:86vh; display:none; overflow:hidden; resize:both; border-radius:10px; }
         #obs-title { position:absolute; top:0; left:0; right:0; z-index:2; display:flex; gap:6px; align-items:center; padding:6px 10px; background:var(--surface); border-bottom:1px solid var(--border); color:var(--muted); font-size:10px; font-weight:600; letter-spacing:.1em; text-transform:uppercase; cursor:grab; }
@@ -433,6 +434,7 @@ def render_interactive_replay_zlib(replay_path, filename):
             <button type="button" id="btn3d" class="btn" onclick="toggleView()" title="Toggle 2D / 3D (V)">2D</button>
             <button type="button" id="btnRotate" class="btn" onclick="toggleRotateMode()" title="Rotate with a plain left-drag (R)">rotate</button>
             <button type="button" class="btn" onclick="topView()" title="Top view (T)">top</button>
+            <button type="button" id="btnBoxes" class="btn" onclick="toggleBoxStyle()" title="Solid boxes on a dark map (B)">boxes</button>
             <label class="zx">z <input type="range" min="1" max="10" step="1" value="1" oninput="setZExaggeration(this.value)"><span id="zxVal">1x</span></label>
             <span id="viewHint"></span>
         </div>
@@ -468,6 +470,10 @@ __PAYLOAD_CHUNKS__
         let viewMode = '2d', rotateMode = false, dragMode = null, lastTarget = null, mapLayer = null, mapLayerKey = '', mapZMean = 0, RP = 2, roadRangesById = new Map();
         const FOV_DEG = 50, NEAR_FRACTION = 0.05, MAX_PITCH = 80 * Math.PI / 180, DEFAULT_PITCH = 55 * Math.PI / 180, ORBIT_RAD_PER_PX = 0.008, KEY_ROTATE_STEP = 5 * Math.PI / 180, AGENT_PICK_PX = 18;
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
+        const BOX_COLORS = {bg:'#212123', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98'};
+        const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes';
+        let boxStyle = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
         let expertAgentIndices = new Set();
@@ -579,7 +585,7 @@ self.onmessage = async event => {
             updateBtn();
             document.getElementById('loading-overlay').style.display = 'none';
             window.onresize();
-            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); draw(true); });
+            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); if (location.hash === BOX_HASH) startBoxChase(); draw(true); });
         }
         initReplay().catch(err => { console.error(err); document.getElementById('load-text').textContent = 'Replay load failed. See console.'; });
 
@@ -750,7 +756,7 @@ self.onmessage = async event => {
         function toggleObsLimits(e){ if(e) e.stopPropagation(); obsShowLimits=!obsShowLimits; document.getElementById('obsLimitBtn').classList.toggle('on', obsShowLimits); draw(true); }
         function toggleObsSize(e){ if(e) e.stopPropagation(); const p=document.getElementById('obs-container'), b=e ? e.currentTarget : null; obsExpanded=!obsExpanded; p.style.width=obsExpanded?'680px':'390px'; p.style.height=obsExpanded?'680px':'390px'; if(b) b.textContent=obsExpanded?'Collapse':'Expand'; resizeObsCanvas(); draw(true); }
         function searchAgent(){ const id=parseInt(document.getElementById('agentSearch').value); if(!isNaN(id)){ followedId=id; play=false; updateBtn(); draw(true); } }
-        document.addEventListener('keydown', e => { if(!H || e.target.tagName === 'INPUT') return; if(e.code === 'Space'){ toggle(); e.preventDefault(); } if(e.code === 'ArrowRight'){ play=false; updateBtn(); step=Math.min(step+1,frameMax()); draw(true); } if(e.code === 'ArrowLeft'){ play=false; updateBtn(); step=Math.max(step-1,0); draw(true); } if(e.code === 'Escape'){ followedId=null; isEgoCam=false; draw(true); } if(e.code === 'KeyG'){ showGhost=!showGhost; draw(true); } if(e.code === 'KeyV'){ toggleView(); } if(e.code === 'KeyR'){ toggleRotateMode(); } if(e.code === 'KeyT'){ topView(); } if(is3D() && (e.code === 'KeyQ' || e.code === 'KeyE')){ cam.yaw += (e.code === 'KeyQ' ? -1 : 1) * KEY_ROTATE_STEP; updateViewBar(); draw(true); } if(is3D() && (e.code === 'KeyW' || e.code === 'KeyS')){ cam.pitch = Math.max(0, Math.min(MAX_PITCH, cam.pitch + (e.code === 'KeyW' ? 1 : -1) * KEY_ROTATE_STEP)); updateViewBar(); draw(true); } });
+        document.addEventListener('keydown', e => { if(!H || e.target.tagName === 'INPUT') return; if(e.code === 'Space'){ toggle(); e.preventDefault(); } if(e.code === 'ArrowRight'){ play=false; updateBtn(); step=Math.min(step+1,frameMax()); draw(true); } if(e.code === 'ArrowLeft'){ play=false; updateBtn(); step=Math.max(step-1,0); draw(true); } if(e.code === 'Escape'){ followedId=null; isEgoCam=false; draw(true); } if(e.code === 'KeyG'){ showGhost=!showGhost; draw(true); } if(e.code === 'KeyV'){ toggleView(); } if(e.code === 'KeyR'){ toggleRotateMode(); } if(e.code === 'KeyB'){ toggleBoxStyle(); } if(e.code === 'KeyT'){ topView(); } if(is3D() && (e.code === 'KeyQ' || e.code === 'KeyE')){ cam.yaw += (e.code === 'KeyQ' ? -1 : 1) * KEY_ROTATE_STEP; updateViewBar(); draw(true); } if(is3D() && (e.code === 'KeyW' || e.code === 'KeyS')){ cam.pitch = Math.max(0, Math.min(MAX_PITCH, cam.pitch + (e.code === 'KeyW' ? 1 : -1) * KEY_ROTATE_STEP)); updateViewBar(); draw(true); } });
         c.addEventListener('contextmenu', e => e.preventDefault());
         c.onwheel = e => { e.preventDefault(); const factor = Math.exp(-e.deltaY * .001); if (is3D()) { const r=c.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; setProjection(lastTarget); const before = groundOffset(sx, sy); cam.z *= factor; const after = groundOffset(sx, sy); if (before && after && followedId === null) { cam.x += before[0]-after[0]; cam.y += before[1]-after[1]; } } else cam.z *= factor; draw(true); };
         c.onmousedown = e => { if(!H) return; const r=c.getBoundingClientRect(), sx=e.clientX-r.left, sy=e.clientY-r.top; const orbit = e.button === 1 || e.button === 2 || e.shiftKey || (rotateMode && e.button === 0); if (orbit) { e.preventDefault(); if (!is3D()) enter3D(); dragMode='orbit'; cam.drag=true; cam.lx=e.clientX; cam.ly=e.clientY; draw(true); return; } if (e.button !== 0) return; const hit = pickAgent(sx, sy); if(hit !== null){ followedId=hit; cam.drag=false; } else { followedId=null; isEgoCam=false; dragMode='pan'; cam.drag=true; cam.lx=e.clientX; cam.ly=e.clientY; if (is3D()) { setProjection(null); cam.g0 = groundOffset(sx, sy); cam.t0 = [cam.x, cam.y]; } } draw(true); };
@@ -1026,20 +1032,21 @@ self.onmessage = async event => {
             const obs = decodeObs(f, agent.slot); if (obs) { obsBox.style.display='block'; drawObs(obs, {l:agent.l*H.scales.meters_to_position, w:agent.w*H.scales.meters_to_position}); } else obsBox.style.display='none';
         }
         // 3D: perspective orbit camera around (cam.x, cam.y, cam.cz); cam.z stays the px-per-metre scale at the target
-        let P_ca = 1, P_sa = 0, P_cb = 1, P_sb = 0, P_D = 1;
+        let P_ca = 1, P_sa = 0, P_cb = 1, P_sb = 0, P_D = 1, P_cy = .5;
         function is3D() { return viewMode === '3d'; }
         function camDist() { return (c.height / cam.z) / (2 * Math.tan(FOV_DEG * Math.PI / 360)); }
-        function setProjection(target) { const a = (isEgoCam && target) ? (Math.PI / 2 - target.h) : cam.yaw; P_ca = Math.cos(a); P_sa = Math.sin(a); P_cb = Math.cos(cam.pitch); P_sb = Math.sin(cam.pitch); P_D = camDist(); }
+        function setProjection(target) { const a = (isEgoCam && target) ? (Math.PI / 2 - target.h) : cam.yaw; P_ca = Math.cos(a); P_sa = Math.sin(a); P_cb = Math.cos(cam.pitch); P_sb = Math.sin(cam.pitch); P_D = camDist(); P_cy = (boxStyle && isEgoCam && target) ? BOX_CHASE_SCREEN_Y : .5; }
         function proj(x, y, z) {
             const rx = x - cam.x, ry = y - cam.y, rz = (z - cam.cz) * cam.zx;
             const x1 = rx * P_ca - ry * P_sa, y1 = rx * P_sa + ry * P_ca;
             const depth = P_D + y1 * P_sb - rz * P_cb;
             if (depth < NEAR_FRACTION * P_D) return null;
             const f = cam.z * P_D / depth;
-            return [c.width / 2 + f * x1, c.height / 2 - f * (y1 * P_cb + rz * P_sb)];
+            return [c.width / 2 + f * x1, c.height * P_cy - f * (y1 * P_cb + rz * P_sb)];
         }
+        function projDepth(x, y) { const rx = x - cam.x, ry = y - cam.y; return P_D + (rx * P_sa + ry * P_ca) * P_sb; }
         function unproj(sx, sy, z) {
-            const rz = (z - cam.cz) * cam.zx, u = (sx - c.width / 2) / (cam.z * P_D), w = (c.height / 2 - sy) / (cam.z * P_D);
+            const rz = (z - cam.cz) * cam.zx, u = (sx - c.width / 2) / (cam.z * P_D), w = (c.height * P_cy - sy) / (cam.z * P_D);
             const denom = w * P_sb - P_cb;
             if (Math.abs(denom) < 1e-9) return null;
             const y1 = (rz * (P_sb + w * P_cb) - w * P_D) / denom, depth = P_D + y1 * P_sb - rz * P_cb;
@@ -1059,12 +1066,12 @@ self.onmessage = async event => {
             }
         }
         function mapLayerFor(colors) {
-            const key = [c.width, c.height, cam.x, cam.y, cam.cz, cam.z, cam.zx, P_ca, P_sa, P_cb, P_sb, darkMode].join(',');
+            const key = [c.width, c.height, cam.x, cam.y, cam.cz, cam.z, cam.zx, P_ca, P_sa, P_cb, P_sb, P_cy, darkMode, boxStyle].join(',');
             if (mapLayer && mapLayerKey === key) return mapLayer;
             if (!mapLayer || mapLayer.width !== c.width || mapLayer.height !== c.height) { mapLayer = document.createElement('canvas'); mapLayer.width = c.width; mapLayer.height = c.height; }
             const g = mapLayer.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.lineCap = 'round';
-            const styles = [[0, colors.road, .5, []], [1, colors.line, .5, [1, 1]], [2, colors.edge, .8, []]];
-            for (const [type, color, widthM, dash] of styles) { g.strokeStyle = color; g.lineWidth = Math.max(1, widthM * cam.z); g.setLineDash(dash.map(d => Math.max(2, d * cam.z))); g.beginPath(); traceRoads(g, type); g.stroke(); }
+            const styles = boxStyle ? [[0, BOX_COLORS.lane, 0, []], [1, BOX_COLORS.line, 0, BOX_DASH_METERS], [2, BOX_COLORS.edge, 0, []]] : [[0, colors.road, .5, []], [1, colors.line, .5, [1, 1]], [2, colors.edge, .8, []]];
+            for (const [type, color, widthM, dash] of styles) { g.strokeStyle = color; g.lineWidth = boxStyle ? BOX_LINE_WIDTH_PX : Math.max(1, widthM * cam.z); g.setLineDash(dash.map(d => Math.max(2, d * cam.z))); g.beginPath(); traceRoads(g, type); g.stroke(); }
             g.setLineDash([]); mapLayerKey = key; return mapLayer;
         }
         function strokeRoad3D(roadId, color, widthPx) { const range = roadRangesById.get(roadId); if (!range) return; ctx.strokeStyle = color; ctx.lineWidth = widthPx; ctx.beginPath(); traceRoadPoints(ctx, range[0], range[1]); ctx.stroke(); }
@@ -1085,6 +1092,22 @@ self.onmessage = async event => {
             if (cen) { ctx.fillStyle = colors.text; ctx.font = '600 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText(a.id, cen[0], cen[1] - 9); }
             if (a.id === followedId && tracePolygon(circlePoints(a.x, a.y, a.z, Math.max(a.l, a.w) * 1.2))) { ctx.strokeStyle = colors.accent; ctx.lineWidth = 3; ctx.stroke(); }
         }
+        function shadeHex(hex, shade) { const v = parseInt(hex.slice(1), 16); return `rgb(${Math.round((v >> 16) * shade)},${Math.round(((v >> 8) & 255) * shade)},${Math.round((v & 255) * shade)})`; }
+        function boxColor(a) { if (a.id === followedId) return BOX_COLORS.followed; if (a.c === INFRACTION_AGENT_COLOR) return INFRACTION_AGENT_COLOR; return a.c === STATIC_AGENT_COLOR ? BOX_COLORS.inactive : BOX_COLORS.active; }
+        function drawAgentBox(a) {
+            const top = a.z + (BOX_HEIGHT_METERS[a.type] || BOX_DEFAULT_HEIGHT_METERS), base = boxCorners(a.x, a.y, a.z, a.h, a.l, a.w, 0), roof = boxCorners(a.x, a.y, top, a.h, a.l, a.w, 0);
+            if (base.some(s => !s) || roof.some(s => !s)) return;
+            const color = boxColor(a), ch = Math.cos(a.h), sh = Math.sin(a.h), hl = a.l / 2, hw = a.w / 2;
+            const faces = [[0, 1, 0, -hw, BOX_FACE_SHADES.side], [1, 2, hl, 0, BOX_FACE_SHADES.end], [2, 3, 0, hw, BOX_FACE_SHADES.side], [3, 0, -hl, 0, BOX_FACE_SHADES.end]];
+            faces.sort((p, q) => projDepth(a.x + q[2] * ch - q[3] * sh, a.y + q[2] * sh + q[3] * ch) - projDepth(a.x + p[2] * ch - p[3] * sh, a.y + p[2] * sh + p[3] * ch));
+            for (const [i, j, , , shade] of faces) { if (tracePolygon([base[i], base[j], roof[j], roof[i]])) { ctx.fillStyle = shadeHex(color, shade); ctx.fill(); } }
+            if (tracePolygon(roof)) { ctx.fillStyle = shadeHex(color, BOX_FACE_SHADES.top); ctx.fill(); }
+        }
+        function drawBoxScene(f) {
+            const agents = getFrameAgents(f);
+            agents.sort((p, q) => projDepth(q.x, q.y) - projDepth(p.x, p.y));
+            for (const a of agents) drawAgentBox(a);
+        }
         function drawGhosts3D(f) {
             if (!showGhost || !C.ghost_f32) return;
             const N = H.chunks.ghost_f32.shape[1];
@@ -1102,8 +1125,9 @@ self.onmessage = async event => {
         function draw3D(f, target, colors) {
             setProjection(target);
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-            ctx.fillStyle = colors.bg; ctx.fillRect(0, 0, c.width, c.height);
+            ctx.fillStyle = boxStyle ? BOX_COLORS.bg : colors.bg; ctx.fillRect(0, 0, c.width, c.height);
             ctx.drawImage(mapLayerFor(colors), 0, 0);
+            if (boxStyle) { drawBoxScene(f); return; }
             ctx.lineCap = 'round';
             if (target && target.cl >= 0) { strokeRoad3D(target.cl, 'rgba(255,255,255,.35)', 5); strokeRoad3D(target.cl, colors.accent, 4); }
             drawGhosts3D(f);
@@ -1130,6 +1154,13 @@ self.onmessage = async event => {
         function toggleView() { if (is3D()) exit3D(); else enter3D(); draw(true); }
         function topView() { if (!is3D()) return; cam.pitch = 0; cam.yaw = 0; updateViewBar(); draw(true); }
         function toggleRotateMode() { rotateMode = !rotateMode; updateViewBar(); }
+        function toggleBoxStyle() { boxStyle = !boxStyle; document.documentElement.toggleAttribute('data-box-style', boxStyle); if (boxStyle !== darkMode) toggleTheme(); if (boxStyle && !is3D()) enter3D(); updateViewBar(); draw(true); }
+        function startBoxChase() {
+            const active = getFrameAgents(0).filter(a => a.type === 1 && a.c !== STATIC_AGENT_COLOR);
+            if (!active.length) return;
+            if (!boxStyle) toggleBoxStyle();
+            followedId = active[0].id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
+        }
         function setZExaggeration(v) { cam.zx = Math.max(1, Math.min(10, Number(v) || 1)); updateViewBar(); draw(true); }
         function updateViewBar() {
             const b3 = document.getElementById('btn3d'), br = document.getElementById('btnRotate'), hint = document.getElementById('viewHint'), zx = document.getElementById('zxVal');
@@ -1137,6 +1168,7 @@ self.onmessage = async event => {
             const deg = r => Math.round(r * 180 / Math.PI);
             b3.classList.toggle('on', is3D()); b3.textContent = is3D() ? '3D' : '2D';
             br.classList.toggle('on', rotateMode);
+            document.getElementById('btnBoxes').classList.toggle('on', boxStyle);
             zx.textContent = cam.zx + 'x';
             hint.textContent = is3D() ? `tilt ${deg(cam.pitch)}° yaw ${deg(cam.yaw)}° · rotate: right/middle-drag, R+drag or Q/E W/S · T top · V 2D` : 'V or right-drag: 3D';
         }
