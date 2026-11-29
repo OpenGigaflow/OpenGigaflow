@@ -15,7 +15,7 @@ import opengigaflow.viz
 
 ZLIB_REPLAY_DIR_NAME = "replays_zlib"
 ZLIB_REPLAY_SUFFIX = ".replay.zlib"
-OBSERVATION_AGENT_MODES = ("all", "infracting", "first")
+OBSERVATION_AGENT_MODES = ("all", "infracting", "random")
 INFRACTION_METRIC_INDICES = tuple(
     opengigaflow.viz.METRIC_LABELS.index(name) for name in ("collision", "offroad", "red_light", "stop_sign")
 )
@@ -142,8 +142,8 @@ class EvalReplayCapture:
             replay[replay_key] = history_values[:episode_length, global_agent_start:global_agent_end]
         if self.capture_observations and self.observation_agents == "infracting":
             keep_observations_of_infracting_agents(replay)
-        if self.capture_observations and self.observation_agents == "first":
-            keep_observations_of_first_agent(replay)
+        if self.capture_observations and self.observation_agents == "random":
+            keep_observations_of_random_agent(replay, summary["seed"])
         replay_stem = _eval_replay_stem(summary, self.episode_id_offset + episode_id)
         replay_path = os.path.abspath(os.path.join(self.replay_output_dir, f"{replay_stem}{ZLIB_REPLAY_SUFFIX}"))
         self.pending_replays.append((replay_environment["scenario"], replay, replay_path))
@@ -171,10 +171,10 @@ def keep_observations_of_infracting_agents(replay):
     _zero_observations_except(replay, infracting)
 
 
-def keep_observations_of_first_agent(replay):
-    """Zero obs and pool winners of every agent but the first one, the agent a replay page follows when it opens."""
+def keep_observations_of_random_agent(replay, seed):
+    """Zero obs and pool winners of every agent but one drawn from the seed, the agent a replay page opens on."""
     kept = np.zeros(np.asarray(replay["metrics_f32"]).shape[1], dtype=bool)
-    kept[0] = True
+    kept[np.random.default_rng(seed).integers(kept.size)] = True
     _zero_observations_except(replay, kept)
 
 

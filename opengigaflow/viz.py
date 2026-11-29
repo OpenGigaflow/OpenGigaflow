@@ -1334,7 +1334,9 @@ self.onmessage = async event => {
             const active = getFrameAgents(0).filter(a => a.type === 1 && a.c !== STATIC_AGENT_COLOR);
             if (!active.length) return;
             if (!boxStyle) toggleBoxStyle();
-            followedId = (active.find(a => a.slot === 0) || active[0]).id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
+            const observed = H.obs_agents ? active.filter(a => H.obs_agents.includes(a.slot)) : [];
+            const candidates = observed.length ? observed : active;
+            followedId = candidates[Math.floor(Math.random() * candidates.length)].id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
         }
         function setZExaggeration(v) { cam.zx = Math.max(1, Math.min(10, Number(v) || 1)); updateViewBar(); draw(true); }
         function updateViewBar() {
