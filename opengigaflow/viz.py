@@ -470,9 +470,9 @@ __PAYLOAD_CHUNKS__
         let viewMode = '2d', rotateMode = false, dragMode = null, lastTarget = null, mapLayer = null, mapLayerKey = '', mapZMean = 0, RP = 2, roadRangesById = new Map();
         const FOV_DEG = 50, NEAR_FRACTION = 0.05, MAX_PITCH = 80 * Math.PI / 180, DEFAULT_PITCH = 55 * Math.PI / 180, ORBIT_RAD_PER_PX = 0.008, KEY_ROTATE_STEP = 5 * Math.PI / 180, AGENT_PICK_PX = 18;
         let followedId = null, isEgoCam = false, darkMode = false, showGhost = false, ghostPaths = [];
-        const BOX_COLORS = {bg:'#212123', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98'};
+        const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes';
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, BOX_HASH = '#boxes', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
@@ -1055,13 +1055,51 @@ self.onmessage = async event => {
             return [cam.x + x1 * P_ca + y1 * P_sa, cam.y - x1 * P_sa + y1 * P_ca, z];
         }
         function groundOffset(sx, sy) { const g = unproj(sx, sy, cam.cz); return g ? [g[0] - cam.x, g[1] - cam.y] : null; }
-        function projPoint(idx) { const o = idx * RP; return proj(C.road_points[o], C.road_points[o + 1], RP > 2 ? C.road_points[o + 2] : 0); }
-        function traceRoadPoints(g, start, count) { let pen = false; for (let j = 0; j < count; j++) { const s = projPoint(start + j); if (!s) { pen = false; continue; } if (pen) g.lineTo(s[0], s[1]); else g.moveTo(s[0], s[1]); pen = true; } }
-        function traceRoads(g, type) {
+        // camera space: [right, up, depth]; a segment is clipped there, so one endpoint behind the camera does not drop it
+        function camPoint(x, y, z) { const rx = x - cam.x, ry = y - cam.y, rz = (z - cam.cz) * cam.zx, y1 = rx * P_sa + ry * P_ca; return [rx * P_ca - ry * P_sa, y1 * P_cb + rz * P_sb, P_D + y1 * P_sb - rz * P_cb]; }
+        function camRoadPoint(idx) { const o = idx * RP; return camPoint(C.road_points[o], C.road_points[o + 1], RP > 2 ? C.road_points[o + 2] : 0); }
+        function camLerp(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+        function screenPoint(p) { const f = cam.z * P_D / p[2]; return [c.width / 2 + f * p[0], c.height * P_cy - f * p[1]]; }
+        function farDepth() { return boxStyle ? P_D + BOX_FAR_METERS : Infinity; }
+        function clipToDepth(a, b, near, far) {
+            if ((a[2] < near && b[2] < near) || (a[2] > far && b[2] > far)) return null;
+            const clipEnd = (p, q) => p[2] < near ? camLerp(p, q, (near - p[2]) / (q[2] - p[2])) : p[2] > far ? camLerp(p, q, (far - p[2]) / (q[2] - p[2])) : p;
+            return [clipEnd(a, b), clipEnd(b, a)];
+        }
+        function traceCamSegment(g, a, b, near, far, joined) {
+            const seg = clipToDepth(a, b, near, far);
+            if (!seg) return false;
+            const s0 = screenPoint(seg[0]), s1 = screenPoint(seg[1]);
+            if (!joined || seg[0] !== a) g.moveTo(s0[0], s0[1]);
+            g.lineTo(s1[0], s1[1]);
+            return seg[1] === b;
+        }
+        function traceRoadPoints(g, start, count) {
+            const near = NEAR_FRACTION * P_D, far = farDepth();
+            let prev = camRoadPoint(start), joined = false;
+            for (let j = 1; j < count; j++) { const cur = camRoadPoint(start + j); joined = traceCamSegment(g, prev, cur, near, far, joined); prev = cur; }
+        }
+        function traceRoadDashes(g, start, count) {
+            const near = NEAR_FRACTION * P_D, far = farDepth(), dashOn = BOX_DASH_METERS[0], period = dashOn + BOX_DASH_METERS[1];
+            let travelled = 0;
+            for (let j = 1; j < count; j++) {
+                const o0 = (start + j - 1) * RP, o1 = (start + j) * RP, length = Math.hypot(C.road_points[o1] - C.road_points[o0], C.road_points[o1 + 1] - C.road_points[o0 + 1]);
+                if (length <= 0) continue;
+                const a = camRoadPoint(start + j - 1), b = camRoadPoint(start + j);
+                let along = 0;
+                for (let guard = 0; along < length && guard < MAX_DASHES_PER_SEGMENT; guard++) {
+                    const phase = (travelled + along) % period, isDash = phase < dashOn, next = Math.min(length, along + (isDash ? dashOn - phase : period - phase));
+                    if (isDash) traceCamSegment(g, camLerp(a, b, along / length), camLerp(a, b, next / length), near, far, false);
+                    along = next;
+                }
+                travelled += length;
+            }
+        }
+        function traceRoads(g, type, dashed) {
             let p = 0;
             for (let i = 0; i < H.road_polyline_count; i++) {
                 const len = C.road_lengths[i];
-                if (C.road_types[i] === type) traceRoadPoints(g, p, len);
+                if (C.road_types[i] === type) { if (dashed) traceRoadDashes(g, p, len); else traceRoadPoints(g, p, len); }
                 p += len;
             }
         }
@@ -1069,9 +1107,9 @@ self.onmessage = async event => {
             const key = [c.width, c.height, cam.x, cam.y, cam.cz, cam.z, cam.zx, P_ca, P_sa, P_cb, P_sb, P_cy, darkMode, boxStyle].join(',');
             if (mapLayer && mapLayerKey === key) return mapLayer;
             if (!mapLayer || mapLayer.width !== c.width || mapLayer.height !== c.height) { mapLayer = document.createElement('canvas'); mapLayer.width = c.width; mapLayer.height = c.height; }
-            const g = mapLayer.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.lineCap = 'round';
-            const styles = boxStyle ? [[0, BOX_COLORS.lane, 0, []], [1, BOX_COLORS.line, 0, BOX_DASH_METERS], [2, BOX_COLORS.edge, 0, []]] : [[0, colors.road, .5, []], [1, colors.line, .5, [1, 1]], [2, colors.edge, .8, []]];
-            for (const [type, color, widthM, dash] of styles) { g.strokeStyle = color; g.lineWidth = boxStyle ? BOX_LINE_WIDTH_PX : Math.max(1, widthM * cam.z); g.setLineDash(dash.map(d => Math.max(2, d * cam.z))); g.beginPath(); traceRoads(g, type); g.stroke(); }
+            const g = mapLayer.getContext('2d'); g.clearRect(0, 0, c.width, c.height); g.lineCap = boxStyle ? 'butt' : 'round';
+            const styles = boxStyle ? [[0, BOX_COLORS.lane, 0, []], [1, BOX_COLORS.line, 0, []], [2, BOX_COLORS.edge, 0, []]] : [[0, colors.road, .5, []], [1, colors.line, .5, [1, 1]], [2, colors.edge, .8, []]];
+            for (const [type, color, widthM, dash] of styles) { g.strokeStyle = color; g.lineWidth = boxStyle ? BOX_LINE_WIDTH_PX : Math.max(1, widthM * cam.z); g.setLineDash(dash.map(d => Math.max(2, d * cam.z))); g.beginPath(); traceRoads(g, type, boxStyle && type === 1); g.stroke(); }
             g.setLineDash([]); mapLayerKey = key; return mapLayer;
         }
         function strokeRoad3D(roadId, color, widthPx) { const range = roadRangesById.get(roadId); if (!range) return; ctx.strokeStyle = color; ctx.lineWidth = widthPx; ctx.beginPath(); traceRoadPoints(ctx, range[0], range[1]); ctx.stroke(); }
@@ -1103,10 +1141,21 @@ self.onmessage = async event => {
             for (const [i, j, , , shade] of faces) { if (tracePolygon([base[i], base[j], roof[j], roof[i]])) { ctx.fillStyle = shadeHex(color, shade); ctx.fill(); } }
             if (tracePolygon(roof)) { ctx.fillStyle = shadeHex(color, BOX_FACE_SHADES.top); ctx.fill(); }
         }
+        function groundScreenY(depth) { return c.height * P_cy - cam.z * P_D / depth * (depth - P_D) / P_sb * P_cb; }
+        function drawBoxFog() {
+            if (P_sb < BOX_FOG_MIN_PITCH_SIN) return;
+            const farY = groundScreenY(P_D + BOX_FAR_METERS), fadeY = groundScreenY(P_D + BOX_FADE_START_METERS), fog = ctx.createLinearGradient(0, farY, 0, fadeY);
+            fog.addColorStop(0, BOX_COLORS.bg); fog.addColorStop(1, BOX_COLORS.bgClear);
+            ctx.fillStyle = BOX_COLORS.bg; ctx.fillRect(0, 0, c.width, farY);
+            ctx.fillStyle = fog; ctx.fillRect(0, farY, c.width, fadeY - farY);
+        }
         function drawBoxScene(f) {
-            const agents = getFrameAgents(f);
-            agents.sort((p, q) => projDepth(q.x, q.y) - projDepth(p.x, p.y));
-            for (const a of agents) drawAgentBox(a);
+            drawBoxFog();
+            const fogged = P_sb >= BOX_FOG_MIN_PITCH_SIN, far = P_D + BOX_FAR_METERS, fadeSpan = BOX_FAR_METERS - BOX_FADE_START_METERS;
+            const agents = getFrameAgents(f).map(a => [a, projDepth(a.x, a.y)]).filter(([, depth]) => !fogged || depth < far);
+            agents.sort((p, q) => q[1] - p[1]);
+            for (const [a, depth] of agents) { ctx.globalAlpha = fogged ? Math.min(1, (far - depth) / fadeSpan) : 1; drawAgentBox(a); }
+            ctx.globalAlpha = 1;
         }
         function drawGhosts3D(f) {
             if (!showGhost || !C.ghost_f32) return;
