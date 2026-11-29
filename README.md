@@ -98,8 +98,8 @@ ship in `weights/`, e.g. `weights/opengigaflow_v_1_0_0_seed_1000/final_model.pt`
 
 The SLURM jobs referenced below are in `scripts/slurm/`. Each lists its settings at the top (the run, paths, GPUs
 per node, what to render): set them in the environment or edit them there, adjust the `#SBATCH` lines to your
-cluster and submit from the checkout root, once `experiments/logs/` exists. `scripts/kesai/` holds the same jobs
-filled in for our cluster, plus an AlpaSim evaluation.
+cluster and submit from the checkout root, once `experiments/logs/` exists. Folders named
+`scripts/<institution>/` (currently `scripts/kesai/`) hold the experiment files specific to that project partner.
 
 ### Self-play
 
