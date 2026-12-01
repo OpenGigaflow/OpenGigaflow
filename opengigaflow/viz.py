@@ -483,6 +483,7 @@ __PAYLOAD_CHUNKS__
         const BOX_COLORS = {bg:'#212123', bgClear:'rgba(33,33,35,0)', edge:'#f2c230', line:'#eeeeee', lane:'rgba(255,255,255,.06)', road:'#2d2d31', followed:'#f4f4f4', active:'#f57c0a', inactive:'#8a8f98', obsLane:'rgba(56,189,248,.7)', obsBoundary:'rgba(244,114,182,.75)', obsPartner:'#38bdf8'};
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
         const AGENT_TELEPORT_METERS = 10;
+        const GOAL_ROAD_SEARCH_METERS = 6, GOAL_ROAD_LEVEL_GAP_METERS = 3;
         const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false, boxObsOpen = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
@@ -869,6 +870,28 @@ self.onmessage = async event => {
                 out.push({x:goals[o], y:goals[o+1], radius:agent.goalRadius});
             }
             return out;
+        }
+        const goalRoadLevels = new Map();
+        function goalRoadHeight(goalX, goalY, agentZ) {
+            // Road levels under the goal; the one nearest the agent's height wins where a bridge crosses another road.
+            if (RP <= 2) return agentZ;
+            const key = goalX + ',' + goalY;
+            if (!goalRoadLevels.has(key)) {
+                const nearby = [];
+                let nearestSquaredMeters = Infinity, nearestZ = agentZ;
+                for (let o = 0; o < C.road_points.length; o += RP) {
+                    const dx = C.road_points[o] - goalX, dy = C.road_points[o + 1] - goalY, squaredMeters = dx * dx + dy * dy;
+                    if (squaredMeters < nearestSquaredMeters) { nearestSquaredMeters = squaredMeters; nearestZ = C.road_points[o + 2]; }
+                    if (squaredMeters < GOAL_ROAD_SEARCH_METERS * GOAL_ROAD_SEARCH_METERS) nearby.push([squaredMeters, C.road_points[o + 2]]);
+                }
+                nearby.sort((a, b) => a[0] - b[0]);
+                const levels = [nearestZ];
+                for (const [, z] of nearby) if (levels.every(level => Math.abs(level - z) > GOAL_ROAD_LEVEL_GAP_METERS)) levels.push(z);
+                goalRoadLevels.set(key, levels);
+            }
+            let bestZ = agentZ, bestGapMeters = Infinity;
+            for (const level of goalRoadLevels.get(key)) { const gapMeters = Math.abs(level - agentZ); if (gapMeters < bestGapMeters) { bestGapMeters = gapMeters; bestZ = level; } }
+            return bestZ;
         }
         function strokeLanePath(laneId, color, width) {
             const path = roadPathsById.get(laneId);
@@ -1333,7 +1356,7 @@ self.onmessage = async event => {
                 if (t.type === 1) { ctx.strokeStyle = trafficColor(t); ctx.lineWidth = 3; ctx.setLineDash([]); } else { ctx.strokeStyle = t.type === 2 ? '#ff0000' : '#ffd700'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); }
                 ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke(); ctx.setLineDash([]);
             }
-            if (target) { for (const g of selectedGoals(f, target)) { if (tracePolygon(circlePoints(g.x, g.y, target.z, g.radius))) { ctx.fillStyle = 'rgba(56,189,248,.22)'; ctx.fill(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.stroke(); } } }
+            if (target) { for (const g of selectedGoals(f, target)) { if (tracePolygon(circlePoints(g.x, g.y, goalRoadHeight(g.x, g.y, target.z), g.radius))) { ctx.fillStyle = 'rgba(56,189,248,.22)'; ctx.fill(); ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2.5; ctx.stroke(); } } }
         }
         function pickAgent(sx, sy) {
             if (isEgoCam) return null;
