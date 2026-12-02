@@ -484,7 +484,7 @@ __PAYLOAD_CHUNKS__
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
         const AGENT_TELEPORT_METERS = 10;
         const GOAL_ROAD_SEARCH_METERS = 6, GOAL_ROAD_LEVEL_GAP_METERS = 3;
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', OVERVIEW_HASH = '#overview', BOX_OVERVIEW_PITCH = 30 * Math.PI / 180, BOX_OVERVIEW_YAW = 30 * Math.PI / 180, BOX_OVERVIEW_ZOOM_FRACTION = .8, BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false, boxObsOpen = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
@@ -599,7 +599,7 @@ self.onmessage = async event => {
             updateBtn();
             document.getElementById('loading-overlay').style.display = 'none';
             window.onresize();
-            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); if (location.hash !== CLASSIC_HASH) startBoxChase(); draw(true); });
+            requestAnimationFrame(() => { buildMapPaths(); fitMapInView(); if (location.hash === OVERVIEW_HASH) startBoxOverview(); else if (location.hash !== CLASSIC_HASH) startBoxChase(); draw(true); });
         }
         initReplay().catch(err => { console.error(err); document.getElementById('load-text').textContent = 'Replay load failed. See console.'; });
 
@@ -1085,10 +1085,10 @@ self.onmessage = async event => {
             const obs = (boxStyle && !boxObsOpen) ? null : decodeObs(f, agent.slot); if (obs) { obsBox.style.display='block'; drawObs(obs, {l:agent.l*H.scales.meters_to_position, w:agent.w*H.scales.meters_to_position}); } else obsBox.style.display='none';
         }
         // 3D: perspective orbit camera around (cam.x, cam.y, cam.cz); cam.z stays the px-per-metre scale at the target
-        let P_ca = 1, P_sa = 0, P_cb = 1, P_sb = 0, P_D = 1, P_cy = .5;
+        let P_ca = 1, P_sa = 0, P_cb = 1, P_sb = 0, P_D = 1, P_cy = .5, P_fog = false;
         function is3D() { return viewMode === '3d'; }
         function camDist() { return (c.height / cam.z) / (2 * Math.tan(FOV_DEG * Math.PI / 360)); }
-        function setProjection(target) { const a = (isEgoCam && target) ? (Math.PI / 2 - target.h) : cam.yaw; P_ca = Math.cos(a); P_sa = Math.sin(a); P_cb = Math.cos(cam.pitch); P_sb = Math.sin(cam.pitch); P_D = camDist(); P_cy = (boxStyle && isEgoCam && target) ? BOX_CHASE_SCREEN_Y : .5; }
+        function setProjection(target) { const a = (isEgoCam && target) ? (Math.PI / 2 - target.h) : cam.yaw; P_ca = Math.cos(a); P_sa = Math.sin(a); P_cb = Math.cos(cam.pitch); P_sb = Math.sin(cam.pitch); P_fog = followedId !== null && P_sb >= BOX_FOG_MIN_PITCH_SIN; P_D = camDist(); P_cy = (boxStyle && isEgoCam && target) ? BOX_CHASE_SCREEN_Y : .5; }
         function proj(x, y, z) {
             const rx = x - cam.x, ry = y - cam.y, rz = (z - cam.cz) * cam.zx;
             const x1 = rx * P_ca - ry * P_sa, y1 = rx * P_sa + ry * P_ca;
@@ -1196,7 +1196,7 @@ self.onmessage = async event => {
         }
         function groundScreenY(depth) { return c.height * P_cy - cam.z * P_D / depth * (depth - P_D) / P_sb * P_cb; }
         function drawBoxFog() {
-            if (P_sb < BOX_FOG_MIN_PITCH_SIN) return;
+            if (!P_fog) return;
             const farY = groundScreenY(P_D + BOX_FAR_METERS), fadeY = groundScreenY(P_D + BOX_FADE_START_METERS), fog = ctx.createLinearGradient(0, farY, 0, fadeY);
             fog.addColorStop(0, BOX_COLORS.bg); fog.addColorStop(1, BOX_COLORS.bgClear);
             ctx.fillStyle = BOX_COLORS.bg; ctx.fillRect(0, 0, c.width, farY);
@@ -1221,7 +1221,7 @@ self.onmessage = async event => {
         function drawBoxScene(f, target) {
             drawBoxFog();
             if (target) drawBoxObservation(f, target);
-            const fogged = P_sb >= BOX_FOG_MIN_PITCH_SIN, far = P_D + BOX_FAR_METERS, fadeSpan = BOX_FAR_METERS - BOX_FADE_START_METERS;
+            const fogged = P_fog, far = P_D + BOX_FAR_METERS, fadeSpan = BOX_FAR_METERS - BOX_FADE_START_METERS;
             const agents = getFrameAgents(f).map(a => [a, projDepth(a.x, a.y)]).filter(([, depth]) => !fogged || depth < far);
             agents.sort((p, q) => q[1] - p[1]);
             for (const [a, depth] of agents) { ctx.globalAlpha = fogged ? Math.min(1, (far - depth) / fadeSpan) : 1; drawAgentBox(a); }
@@ -1306,7 +1306,7 @@ self.onmessage = async event => {
             return out.length / BOX_GL_VERTEX_FLOATS;
         }
         function renderBoxGL(f) {
-            const {g, program, uniforms, attributes} = boxGL, glCanvas = g.canvas, near = NEAR_FRACTION * P_D, fogged = P_sb >= BOX_FOG_MIN_PITCH_SIN, bg = hexRgb(BOX_COLORS.bg, 1), stride = BOX_GL_VERTEX_FLOATS * 4;
+            const {g, program, uniforms, attributes} = boxGL, glCanvas = g.canvas, near = NEAR_FRACTION * P_D, fogged = P_fog, bg = hexRgb(BOX_COLORS.bg, 1), stride = BOX_GL_VERTEX_FLOATS * 4;
             if (glCanvas.width !== c.width || glCanvas.height !== c.height) { glCanvas.width = c.width; glCanvas.height = c.height; }
             g.viewport(0, 0, glCanvas.width, glCanvas.height); g.clearColor(bg[0], bg[1], bg[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.DEPTH_TEST); g.useProgram(program);
             g.uniform4f(uniforms.u_cam, cam.x, cam.y, cam.cz, cam.zx); g.uniform4f(uniforms.u_rot, P_ca, P_sa, P_cb, P_sb);
@@ -1352,7 +1352,7 @@ self.onmessage = async event => {
             for (let i = 0; i < H.traffic_static_count; i++) {
                 const t = trafficAt(f, i); if (!t) continue;
                 const sl = t.stop_line, s0 = proj(sl[0], sl[1], sl[2]), s1 = proj(sl[3], sl[4], sl[5]); if (!s0 || !s1) continue;
-                if (boxStyle && P_sb >= BOX_FOG_MIN_PITCH_SIN && projDepth(sl[0], sl[1]) > P_D + BOX_FADE_START_METERS) continue;
+                if (boxStyle && P_fog && projDepth(sl[0], sl[1]) > P_D + BOX_FADE_START_METERS) continue;
                 if (t.type === 1) { ctx.strokeStyle = trafficColor(t); ctx.lineWidth = 3; ctx.setLineDash([]); } else { ctx.strokeStyle = t.type === 2 ? '#ff0000' : '#ffd700'; ctx.lineWidth = 2.5; ctx.setLineDash([6, 4]); }
                 ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.lineTo(s1[0], s1[1]); ctx.stroke(); ctx.setLineDash([]);
             }
@@ -1381,6 +1381,7 @@ self.onmessage = async event => {
             const candidates = observed.length ? observed : active;
             followedId = candidates[Math.floor(Math.random() * candidates.length)].id; isEgoCam = true; cam.pitch = BOX_CHASE_PITCH; cam.z = BOX_CHASE_ZOOM; updateViewBar(); if (!play) toggle();
         }
+        function startBoxOverview() { if (!boxStyle) toggleBoxStyle(); cam.pitch = BOX_OVERVIEW_PITCH; cam.yaw = BOX_OVERVIEW_YAW; cam.z *= BOX_OVERVIEW_ZOOM_FRACTION; updateViewBar(); if (!play) toggle(); }
         function setZExaggeration(v) { cam.zx = Math.max(1, Math.min(10, Number(v) || 1)); updateViewBar(); draw(true); }
         function updateViewBar() {
             const b3 = document.getElementById('btn3d'), br = document.getElementById('btnRotate'), hint = document.getElementById('viewHint'), zx = document.getElementById('zxVal');
