@@ -23,7 +23,7 @@ EXTRA_WANDB_ARGS=()
 [ -n "${WANDB_BASE_URL:-}" ] && EXTRA_WANDB_ARGS+=(--wandb-base-url "$WANDB_BASE_URL")
 [ -n "${WANDB_ENTITY:-}" ] && EXTRA_WANDB_ARGS+=(--wandb-entity "$WANDB_ENTITY")
 
-source "/scratch/$USER/venvs/pufferdrive/bin/activate"
+source "/scratch/$USER/venvs/opengigaflow/bin/activate"
 
 python scripts/nightly_report.py update || echo "trend update failed (non-fatal)"
 

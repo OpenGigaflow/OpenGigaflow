@@ -3,7 +3,7 @@ opengigaflow_planner:
   _convert_: 'all'
 
   checkpoint_path: ???
-  bin_cache_dir: ${oc.env:NUPLAN_EXP_ROOT}/pufferdrive_bin_cache # origin sidecars when the bin's folder is read-only
+  bin_cache_dir: ${oc.env:NUPLAN_EXP_ROOT}/opengigaflow_bin_cache # origin sidecars when the bin's folder is read-only
   city_bin_dir: ??? # whole-city map-only bins nuplan__<map>.bin, the only map source
   device: "cpu"
   map_radius: 400.0 # light-matching radius around the ego start [m]

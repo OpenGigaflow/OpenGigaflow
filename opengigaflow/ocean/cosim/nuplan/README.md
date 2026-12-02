@@ -112,14 +112,23 @@ Zero changes to nuplan-devkit or CaRL's `carl_nuplan`. Hydra loads any planner v
 
 ## How to run
 
-```
-JOBID=13838103
-export CKPT=/path/to/experiments/<run>/models/model_opengigaflow_xxxxxx.pt
-export LIMIT_TOTAL_SCENARIOS=10
+All of Val14 on an 8-GPU SLURM node: `RUN_DIR=experiments/<run> sbatch scripts/slurm/eval_nuplan.sh`. A short
+local run of 10 scenarios, from the checkout root:
 
-srun --jobid=$JOBID --overlap \
-  bash opengigaflow/ocean/cosim/nuplan/run_nuplan_planner.sh
+```bash
+CKPT=$PWD/experiments/<run>/final_model.pt \
+PY=/path/to/nuplan_env/bin/python PD=$PWD \
+NUPLAN_DEVKIT_ROOT=/path/to/nuplan-devkit \
+NUPLAN_DATA_ROOT=/path/to/nuplan NUPLAN_MAPS_ROOT=/path/to/nuplan/maps NUPLAN_EXP_ROOT=/path/to/nuplan_exp \
+CITY_BIN_DIR=/path/to/nuplan_city_bins \
+PYTHONPATH=$PWD:/path/to/CaRL/nuPlan:/path/to/nuplan-devkit \
+WORKER=sequential LIMIT_TOTAL_SCENARIOS=10 \
+bash opengigaflow/ocean/cosim/nuplan/run_nuplan_planner.sh
 ```
+
+`CKPT` must be an absolute path: nuPlan's simulation changes the working directory to its output folder. `PY`,
+`PD` and the `NUPLAN_*` / `CITY_BIN_DIR` paths default to our cluster's layout, so set all of them. The remaining
+settings are listed at the top of `run_nuplan_planner.sh`.
 
 ## Lane graph / GPS goal features
 

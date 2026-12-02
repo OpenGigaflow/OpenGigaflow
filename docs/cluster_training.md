@@ -6,8 +6,8 @@ How to run OpenGigaFlow training on a SLURM cluster. This is written with the NY
 
 ```bash
 # One-time per cluster: create the singularity overlay and install deps
-# into the venv (this also installs submitit and the other submission
-# deps as part of the project's pyproject.toml).
+# into the venv (the install step also installs submitit and the other
+# submission deps).
 ./scripts/setup_container.sh create-overlay
 sbatch --account=<acct> --gres=gpu:1 --cpus-per-task=8 --mem=32gb --time=60 \
     --wrap "./scripts/setup_container.sh install"
@@ -20,7 +20,7 @@ sbatch --account=<acct> --partition=cpu_short --cpus-per-task=8 --mem=16gb --tim
 # Training: source the venv on the login node, then submit_cluster.py
 # with --container --heartbeat. --main defaults to RL training; override
 # it to launch other modes (e.g. mining, eval).
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 EXPERIMENTS_DIR=<where you want experiment outputs, e.g. /scratch/$USER/runs>
 python scripts/submit_cluster.py \
     --save_dir $EXPERIMENTS_DIR \
@@ -30,6 +30,10 @@ python scripts/submit_cluster.py \
     --account <acct> --partition <gpu-partition> --time 2880 \
     --args train.checkpoint_interval=250 env.simulation_mode=gigaflow # use this to override config args
 ```
+
+The venv and overlay paths used throughout this guide are the defaults of `scripts/setup_container.sh` and
+`scripts/submit_cluster.py`. Override them with `VENV_PATH` and `OVERLAY_PATH` (`--container_overlay` for
+`submit_cluster.py`).
 
 ## Container model
 
@@ -41,12 +45,12 @@ The container is invoked with a **read-only** overlay mount for the miniforge3
 base interpreter, plus the on-disk venv for project packages. As an example of running such a command:
 ```bash
 singularity exec --nv \
-    --overlay /scratch/$USER/images/PufferDrive/overlay-15GB-500K.ext3:ro \
+    --overlay /scratch/$USER/images/OpenGigaflow/overlay-15GB-500K.ext3:ro \
     /share/apps/images/cuda12.8.1-cudnn9.8.0-ubuntu24.04.2.sif \
     bash -c '
-        source /scratch/$USER/venvs/pufferdrive/bin/activate
+        source /scratch/$USER/venvs/opengigaflow/bin/activate
         export PYTHONNOUSERSITE=1
-        cd /scratch/$USER/code/PufferDrive
+        cd /path/to/OpenGigaflow
         <your command>
     '
 ```
@@ -67,13 +71,13 @@ hands the package to `submitit` for `sbatch`-submission.
 ### Source the venv before invoking `submit_cluster.py`
 
 `setup_container.sh install` puts submitit + its deps into the project
-venv at `/scratch/$USER/venvs/pufferdrive/`. Sourcing the venv on the
+venv at `/scratch/$USER/venvs/opengigaflow/`. Sourcing the venv on the
 login node makes that submitit importable and lines up `sys.executable`
 with the same venv python that the compute node will run, so submitit's
 serialization round-trips cleanly.
 
 ```bash
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 EXPERIMENTS_DIR=<where you want experiment outputs, e.g. /scratch/$USER/runs>
 python scripts/submit_cluster.py \
     --save_dir $EXPERIMENTS_DIR \
@@ -113,7 +117,7 @@ When `--container` is on, the inner bash command has these env vars set
 before `cd $PROJECT_ROOT && <train>`:
 
 ```bash
-source /scratch/$USER/venvs/pufferdrive/bin/activate
+source /scratch/$USER/venvs/opengigaflow/bin/activate
 export PYTHONNOUSERSITE=1
 export XDG_CACHE_HOME=/scratch/$USER/cache
 export WANDB_CACHE_DIR=/scratch/$USER/wandb_cache
@@ -143,11 +147,8 @@ sbatch --account=<general-account> --partition=cpu_short \
   cuda12.8.1 sif ships `libnccl 2.25.1` in `/usr/lib`, but torch ≥ 2.10 calls
   `ncclCommShrink` from NCCL ≥ 2.27.5. torch's own NCCL 2.27.5 sits in
   `site-packages/nvidia/nccl/lib/` and needs to win the loader search.
-  `setup_container.sh install`/`rebuild` patches `/ext3/env.sh` to prepend that
-  dir to `LD_LIBRARY_PATH`; existing overlays from before that patch need the
-  same line appended to `/ext3/env.sh`.
-- **`-lomp5` link errors on Linux** with conda-forge openmp. The default is for
-  older Intel OpenMP packaging. `setup.py` honors `OMP_LIB="-L$prefix/lib -lomp"`.
+  `setup_container.sh install`/`rebuild` patches the venv's `bin/activate` to
+  prepend that dir to `LD_LIBRARY_PATH`, so every activation picks it up.
 - **`du /ext3` undercounts** when the overlay has cruft outside `upper/ext3/`
   (e.g. failed pip installs that wrote to `/usr/local/lib/...` end up in
   `upper/usr/local/` and aren't visible to apptainer's view). Use
@@ -168,7 +169,7 @@ choose which GPU you land on. `_general` accounts queue across L40S
 an H100, every CUDA call into the extension dies with
 `no kernel image is available for execution on the device`.
 
-Setting `TORCH_CUDA_ARCH_LIST="8.0;8.9;9.0"` covers A100 / L40S+H100 / H200
+Setting `TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"` covers A100 / L40S / H100+H200
 in one fat binary — the build is a bit slower (three variants instead of
 one) and the `.so` is a bit larger, but the resulting binary runs on every
 GPU Greene routes you to.
@@ -180,3 +181,16 @@ e.g. an interactive `python setup.py build_ext --inplace --force` inside a
 hand-launched singularity exec. Adding the export to your shell profile
 (or sourcing it before any manual build) saves you from hitting the "no
 kernel image" error after a quick fix-and-rebuild loop.
+
+Blackwell cards (RTX PRO 6000 Blackwell, RTX 50 series: sm_120) are not in that default list, because the
+PyTorch that `setup_container.sh install` picks (the cu121 wheels) rejects the `12.0` arch. To build for them,
+install a PyTorch of at least 2.7 built for CUDA 12.8 or newer and add the arch; both settings are read from the
+environment:
+
+```bash
+TORCH_INDEX_URL=https://download.pytorch.org/whl/cu128 \
+TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0 12.0" \
+    ./scripts/setup_container.sh install
+```
+
+Pass the same `TORCH_CUDA_ARCH_LIST` to `setup_container.sh rebuild`.

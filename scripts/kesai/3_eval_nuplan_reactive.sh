@@ -14,7 +14,7 @@
 source scripts/kesai/cluster_env.sh || exit 1
 
 # drop inherited entries of other OpenGigaFlow checkouts, whose opengigaflow Python would import instead
-export PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | grep -v "cosim_Puffer\|/PufferDrive" | paste -sd: -)
+export PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | while read -r entry; do [ -e "$entry/opengigaflow/__init__.py" ] || echo "$entry"; done | paste -sd: -)
 
 set -a  # every assignment up to "set +a" reaches scripts/slurm/eval_nuplan.sh
 PY=$(conda info --base)/envs/carl_nuplan/bin/python

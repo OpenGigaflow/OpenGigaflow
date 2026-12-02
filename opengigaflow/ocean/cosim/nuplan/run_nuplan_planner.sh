@@ -43,8 +43,8 @@ fi
 set -u
 
 : "${CKPT:?set CKPT=/path/to/model_xxx.pt}"
-PY=${PY:-/scratch/yw4142/venvs/pufferdrive/bin/python}
-PD=${PD:-/scratch/yw4142/PufferDrive_cosim}
+PY=${PY:-/scratch/yw4142/venvs/opengigaflow/bin/python}
+PD=${PD:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)}
 export NUPLAN_DATA_ROOT=${NUPLAN_DATA_ROOT:-/scratch/yw4142/datasets/ad/nuplan}
 export NUPLAN_MAPS_ROOT=${NUPLAN_MAPS_ROOT:-/scratch/yw4142/datasets/ad/nuplan/maps-gpkg}
 export NUPLAN_EXP_ROOT=${NUPLAN_EXP_ROOT:-/scratch/yw4142/runs/nuplan_exp}

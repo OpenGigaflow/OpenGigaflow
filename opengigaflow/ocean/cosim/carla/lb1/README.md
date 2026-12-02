@@ -43,9 +43,9 @@ world log, obs replay (13096 frames) and chase-cam mp4 written, and both `analyz
 
 ## How to run
 
-Prerequisites (this machine): CARLA 0.9.10.1 at `~/ordnung/internal/CARLA_0.9.10`, carla_garage at
-`~/ordnung/internal/carla_garage_1`, the `garage` conda env (`environment.yml`, Python 3.7), the repo's
-`.venv` for the server. The 0.9.10 egg links `libtiff.so.5`, which newer distros no longer ship (Ubuntu
+Prerequisites: CARLA 0.9.10.1 (`CARLA_ROOT`), a carla_garage checkout (`GARAGE_WORK_DIR`), its `garage` conda
+env (`environment.yml`, Python 3.7; `GARAGE_PY`) and the repo's `.venv` for the server. The three variables
+default to paths on our machine, so set them. The 0.9.10 egg links `libtiff.so.5`, which newer distros no longer ship (Ubuntu
 24.04: `libtiff.so.6` only). The launcher scripts test `import carla` in the garage env and, when it fails,
 first put the env's own lib dir on `LD_LIBRARY_PATH` (`conda install -n garage "libtiff<4.5"` installs a
 `.so.5` there; the egg does not find it without the path) and otherwise link the system `libtiff.so.6`
@@ -55,16 +55,19 @@ under that name next to the results (`LIBTIFF5_COMPAT=0` disables the link). On 
 One route, own CARLA server (the script starts and stops it):
 
 ```bash
-CKPT=experiments/k_scaled_0040_1000/final_model.pt \
-ROUTES=~/ordnung/internal/carla_garage_1/leaderboard/data/longest6_split/longest_weathers_0.xml \
-SCENARIOS=~/ordnung/internal/carla_garage_1/leaderboard/data/scenarios/no_scenarios.json \
+CKPT=experiments/<run>/final_model.pt \
+CARLA_ROOT=/path/to/CARLA_0.9.10.1 \
+GARAGE_WORK_DIR=/path/to/carla_garage \
+GARAGE_PY=/path/to/envs/garage/bin/python \
+ROUTES=/path/to/carla_garage/leaderboard/data/longest6_split/longest_weathers_0.xml \
+SCENARIOS=/path/to/carla_garage/leaderboard/data/scenarios/no_scenarios.json \
 bash opengigaflow/ocean/cosim/carla/lb1/run_leaderboard.sh
 ```
 
-Against a server you started yourself (`DISPLAY= ./CarlaUE4.sh -opengl -carla-rpc-port=2000`), from VS Code:
-launch config "Cosim: CARLA leaderboard 1.0 agent (garage)" runs `run_evaluator.py --model-dir <dir>
---routes <xml> ...` in the garage env with outputs under `<dir>/eval/carla_leaderboard_v1/`. It points
-`LD_LIBRARY_PATH` at `experiments/compat_lib` (gitignored), which holds the `libtiff.so.5` link:
+Against a server you started yourself (`DISPLAY= ./CarlaUE4.sh -opengl -carla-rpc-port=2000`): run
+`run_evaluator.py --model-dir <dir> --routes <xml> ...` in the garage env; outputs go under
+`<dir>/eval/carla_leaderboard_v1/`. Without a `libtiff.so.5`, point `LD_LIBRARY_PATH` at a folder holding the
+link, e.g. `experiments/compat_lib` (gitignored):
 `mkdir -p experiments/compat_lib && ln -s /usr/lib/x86_64-linux-gnu/libtiff.so.6 experiments/compat_lib/libtiff.so.5`.
 
 All 36 longest6 routes on a SLURM node: `scripts/slurm/eval_longest6_v1.sh` (WORKERS CARLA 0.9.10 server

@@ -125,7 +125,7 @@ fi
 echo "Evaluating checkpoint: $CKPT"
 
 # drop inherited entries from other OpenGigaFlow checkouts: the teacher would import their opengigaflow instead of $PD's
-export PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | grep -v "cosim_Puffer\|/PufferDrive" | paste -sd: -)
+export PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | while read -r entry; do [ -e "$entry/opengigaflow/__init__.py" ] || echo "$entry"; done | paste -sd: -)
 export PUFFERDRIVE_ROOT=$PD
 # cp312 binding for the alpasim-training venv; NO_TRAIN skips the training-only CUDA extension
 NO_TRAIN=1 PATH="$ALPAGYM_ROOT/.venv/bin:$PATH" bash "$PD/scripts/slurm/build_ext_if_changed.sh" "$PD" || exit 1

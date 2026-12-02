@@ -68,7 +68,7 @@ def parse_args():
     parser.add_argument(
         "--container_overlay",
         type=str,
-        default=f"/scratch/{os.environ.get('USER', '')}/images/PufferDrive/overlay-15GB-500K.ext3",
+        default=f"/scratch/{os.environ.get('USER', '')}/images/OpenGigaflow/overlay-15GB-500K.ext3",
         help="Singularity overlay path",
     )
 
@@ -334,7 +334,7 @@ def submit(args, job_name: str, command: List[str], save_dir: str, dry: bool):
         if container_config is not None:
             # the /scratch venv rather than /ext3/env.sh: every package read stays off fuse2fs
             scratch_dir = os.environ.get("SCRATCH_DIR", "/scratch/" + os.environ.get("USER", ""))
-            venv_path = os.environ.get("VENV_PATH", f"{scratch_dir}/venvs/pufferdrive")
+            venv_path = os.environ.get("VENV_PATH", f"{scratch_dir}/venvs/opengigaflow")
             env_setup = f"source {venv_path}/bin/activate && export PYTHONNOUSERSITE=1"
             # Redirect caches to scratch to avoid home quota issues
             cache_exports = (

@@ -8,19 +8,22 @@
 set -e
 
 # env-overridable; the defaults match submit_cluster.py's --container_overlay / --container_image
-OVERLAY_PATH="${OVERLAY_PATH:-/scratch/$USER/images/PufferDrive/overlay-15GB-500K.ext3}"
+OVERLAY_PATH="${OVERLAY_PATH:-/scratch/$USER/images/OpenGigaflow/overlay-15GB-500K.ext3}"
 IMAGE_PATH="${IMAGE_PATH:-/share/apps/images/cuda12.8.1-cudnn9.8.0-ubuntu24.04.2.sif}"
 OVERLAY_TEMPLATE="${OVERLAY_TEMPLATE:-/share/apps/overlay-fs-ext3/overlay-15GB-500K.ext3.gz}"
 CONTAINER_DIR="${CONTAINER_DIR:-$(dirname "$OVERLAY_PATH")}"
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # Venv lives on /scratch (regular ext4) — bypasses fuse2fs entirely for installs.
-VENV_PATH="${VENV_PATH:-/scratch/$USER/venvs/pufferdrive}"
+VENV_PATH="${VENV_PATH:-/scratch/$USER/venvs/opengigaflow}"
 # on /scratch too, so the venv's python symlink resolves on any node without the overlay
 MINIFORGE3_DIR="${MINIFORGE3_DIR:-/scratch/$USER/miniforge3}"
 # a release with Python 3.12: torch's cu121 wheels stop at cp312
 MINIFORGE3_INSTALLER_URL="${MINIFORGE3_INSTALLER_URL:-https://github.com/conda-forge/miniforge/releases/download/24.11.3-2/Miniforge3-24.11.3-2-Linux-x86_64.sh}"
 MINIFORGE3_PYTHON_VERSION="${MINIFORGE3_PYTHON_VERSION:-3.12}"
 CONTAINER_PYTHON="${CONTAINER_PYTHON:-$MINIFORGE3_DIR/bin/python3}"
+# Blackwell (12.0) is left out: the cu121 torch below rejects it, it needs torch >= 2.7 and CUDA >= 12.8
+DEFAULT_CUDA_ARCH_LIST="8.0 8.9 9.0"
+TORCH_INDEX_URL="${TORCH_INDEX_URL:-https://download.pytorch.org/whl/cu121}"
 
 create_overlay() {
     echo "=== Creating overlay filesystem ==="
@@ -134,7 +137,7 @@ install_deps() {
     ensure_venv
 
     # _C.so for A100 (8.0), L40S (8.9) and H100/H200 (9.0): a job may land on any of them
-    export TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"
+    export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-$DEFAULT_CUDA_ARCH_LIST}"
     # Parallel C++/CUDA build (ninja honors MAX_JOBS).
     export MAX_JOBS=8
     # Block ~/.local/lib leakage — venv only.
@@ -145,7 +148,7 @@ install_deps() {
 
     # --reinstall heals partial-state venvs cleanly (e.g. after a killed install).
     echo "=== Installing PyTorch ==="
-    uv pip install --reinstall torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+    uv pip install --reinstall torch torchvision torchaudio --index-url "$TORCH_INDEX_URL"
 
     echo "=== Installing OpenGigaFlow (editable; also builds C extension via setup.py) ==="
     cd "$PROJECT_ROOT"
@@ -163,7 +166,7 @@ install_deps() {
 rebuild_extension() {
     echo "=== Rebuilding C extension ==="
     ensure_venv
-    export TORCH_CUDA_ARCH_LIST="8.0 8.9 9.0"
+    export TORCH_CUDA_ARCH_LIST="${TORCH_CUDA_ARCH_LIST:-$DEFAULT_CUDA_ARCH_LIST}"
     export MAX_JOBS=8
     export PYTHONNOUSERSITE=1
     cd "$PROJECT_ROOT"
@@ -213,8 +216,10 @@ case "${1:-}" in
         echo ""
         echo "Environment variables:"
         echo "  MINIFORGE3_DIR  Where the base python lives (default: /scratch/\$USER/miniforge3)"
-        echo "  VENV_PATH       Where the venv lives (default: /scratch/\$USER/venvs/pufferdrive)"
+        echo "  VENV_PATH       Where the venv lives (default: /scratch/\$USER/venvs/opengigaflow)"
         echo "  OVERLAY_PATH    Singularity overlay (kept for system-tool installs; not used by the python flow)"
+        echo "  TORCH_CUDA_ARCH_LIST  GPU architectures the CUDA kernels are built for (default: $DEFAULT_CUDA_ARCH_LIST)"
+        echo "  TORCH_INDEX_URL       PyTorch wheel index (default: the cu121 index)"
         echo ""
         echo "Example workflow:"
         echo "  1. $0 create-overlay"

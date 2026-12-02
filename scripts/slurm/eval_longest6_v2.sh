@@ -92,7 +92,7 @@ PORT_BASE=$(pick_port_base "$WORKERS" "$PORT_BASE" 12000 22000) || { echo "no fr
 echo "port base $PORT_BASE: rpc $PORT_BASE+50w, TM $((PORT_BASE + 6000))+50w"
 
 # PD first; drop inherited entries of other OpenGigaFlow checkouts
-INHERITED_PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | grep -v "cosim_Puffer\|/PufferDrive" | paste -sd: -)
+INHERITED_PYTHONPATH=$(echo "${PYTHONPATH:-}" | tr ':' '\n' | while read -r entry; do [ -e "$entry/opengigaflow/__init__.py" ] || echo "$entry"; done | paste -sd: -)
 export PYTHONPATH="$PD:$CARL_WORK_DIR/original_leaderboard/leaderboard:$CARL_WORK_DIR/original_leaderboard/scenario_runner:$CARLA_ROOT/PythonAPI/carla${INHERITED_PYTHONPATH:+:$INHERITED_PYTHONPATH}"
 export SCENARIO_RUNNER_ROOT=$CARL_WORK_DIR/original_leaderboard/scenario_runner
 cd "$PD" || exit 1
