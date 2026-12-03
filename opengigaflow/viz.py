@@ -24,7 +24,7 @@ METRIC_LABELS = [
     "velocity_progress",
     "speed_limit",
     "ADE",
-    "progression",
+    "displacement_error",
     "at_fault_collision",
     "ttc",
     "distance_to_collision",
@@ -260,9 +260,10 @@ def encode_interactive_replay(scenario, replay):
         "action_type": env_cfg.get("action_type", "continuous"),
         "num_goals": int(env_cfg["num_goals"]),
         "reward_conditioning": bool(env_cfg["reward_conditioning"]),
+        "reward_shift_conditioning": bool(env_cfg.get("reward_shift_conditioning", False)),
         "obs_slots_partners_n": int(env_cfg["obs_slots_partners_n"]),
         "ego_dim": int(binding.EGO_FEATURES),
-        "reward_coef_count": int(binding.NUM_REWARD_COEFS),
+        "reward_coef_count": int(binding.NUM_REWARD_COEFS) - (not env_cfg.get("reward_shift_conditioning", False)),
         "partner_features": int(binding.PARTNER_FEATURES) + int(binding.PARTNER_RELATIVE_VELOCITY_FEATURES),
         "lane_features": int(binding.LANE_FEATURES) + int(binding.LANE_SPEED_LIMIT_FEATURES),
         "lane_speed_limit_idx": int(binding.LANE_FEATURES),
@@ -442,10 +443,10 @@ __PAYLOAD_CHUNKS__
     <script>
         const METRIC_LABELS = __METRIC_LABELS__;
         const VEHICLE_COLORS = ["#681D00","#1F77B4","#FF7F0E","#2CA02C","#9467BD","#8C564B","#D47CBA","#BCBD22","#17BECF","#AEC7E8","#FFBB78","#98DF8A","#FF9896","#C5B0D5","#C49C94","#F7B6D2","#DBDB8D","#9EDAE5"];
-        const COEF_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","throttle","steer","acc","speed"];
+        const COEF_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","shift","throttle","steer","acc","speed"];
         const REWARD_LABELS = ["collision","offroad","red light","stop sign","goal","lane align","lane center","comfort","velocity","timestep","reverse","overspeed"];
         const EGO_OBS_LABELS = ["speed","width","length","steer","accel lon","accel lat","lane dist","lane angle (err/pi)","speed limit","stopped","lane curvature"];
-        const EGO_COND_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","C_throttle","C_steer","C_acc","C_vel"];
+        const EGO_COND_LABELS = ["goal radius","goal speed","collision","offroad","comfort","lane align","vel align","lane center","center bias","velocity","reverse","stop line","timestep","overspeed","shift","C_throttle","C_steer","C_acc","C_vel"];
         const JLONG = [-15,-4,0,4], JLAT = [-4,0,4];
         const DYNAMIC_EXPERT_COLOR = "#c4c8cf";
         const STATIC_AGENT_COLOR = "#4a505a";
@@ -895,7 +896,7 @@ self.onmessage = async event => {
                 ['metrics-grid', null, true, METRIC_LABELS],
                 ['reward-grid', 'reward-header', C.rewards_f32, ["return (cum)","total (step)"].concat(REWARD_LABELS.slice(0, Math.max(0, F.rf - 1)))],
                 ['ego-obs-grid', 'ego-obs-header', C.obs, padLabels(EGO_OBS_LABELS, H.ego_dim, 'ego')],
-                ['cond-obs-grid', 'cond-obs-header', C.obs && H.reward_conditioning, padLabels(EGO_COND_LABELS, H.reward_coef_count, 'coef')],
+                ['cond-obs-grid', 'cond-obs-header', C.obs && H.reward_conditioning, padLabels(EGO_COND_LABELS.filter(l => H.reward_shift_conditioning || l !== 'shift'), H.reward_coef_count, 'coef')],
                 ['coef-grid', 'coef-header', C.coefs_f32, COEF_LABELS.slice(0, F.cf)],
             ].map(([gridId, headerId, shown, labels]) => {
                 const grid = document.getElementById(gridId);

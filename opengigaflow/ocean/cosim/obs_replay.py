@@ -87,6 +87,7 @@ class ObsReplayCapture:
             "num_goals": int(env.num_goals),
             "goal_radius": float(env.goal_radius),
             "reward_conditioning": bool(env.num_reward_coefs),
+            "reward_shift_conditioning": bool(env.reward_shift_conditioning),
             "obs_slots_partners_n": int(env.obs_slots_partners_n),
             "obs_slots_lane_n": int(env.obs_slots_lane_n),
             "obs_slots_boundary_n": int(env.obs_slots_boundary_n),

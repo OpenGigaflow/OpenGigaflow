@@ -40,6 +40,7 @@ class Drive(opengigaflow.VecEnv):
         reward_stop_line=1.0,
         reward_timestep=0.000025,
         reward_overspeed=0.005,
+        reward_shift=0.0,
         min_goal_spacing=20.0,
         max_goal_spacing=60.0,
         goal_heading_max_deg=0.0,
@@ -112,6 +113,7 @@ class Drive(opengigaflow.VecEnv):
         goal_source="route",
         reward_conditioning=False,
         reward_randomization=False,
+        reward_shift_conditioning=False,
         compute_eval_metrics=True,
         obs_slots_lane_n=32,
         obs_slots_boundary_n=32,
@@ -195,6 +197,7 @@ class Drive(opengigaflow.VecEnv):
         self.goal_reach_requires_speed = int(bool(goal_reach_requires_speed))
         self.reward_conditioning = reward_conditioning
         self.reward_randomization = reward_randomization
+        self.reward_shift_conditioning = reward_shift_conditioning
         self.compute_eval_metrics = compute_eval_metrics
         self.num_maps = num_maps
         self.reward_goal = reward_goal
@@ -210,6 +213,7 @@ class Drive(opengigaflow.VecEnv):
         self.reward_stop_line = reward_stop_line
         self.reward_timestep = reward_timestep
         self.reward_overspeed = reward_overspeed
+        self.reward_shift = reward_shift
         self.goal_radius = goal_radius
         self.min_goal_spacing = min_goal_spacing
         self.max_goal_spacing = max_goal_spacing
@@ -381,7 +385,8 @@ class Drive(opengigaflow.VecEnv):
             binding.TRAFFIC_CONTROL_YELLOW_REMAINING_FEATURES if self.obs_traffic_light_yellow_remaining else 0
         )
         self.obs_valid_count_features = binding.OBS_VALID_COUNT_FEATURES
-        self.num_reward_coefs = binding.NUM_REWARD_COEFS if reward_conditioning else 0
+        observed_coef_count = binding.NUM_REWARD_COEFS if reward_shift_conditioning else binding.NUM_REWARD_COEFS - 1
+        self.num_reward_coefs = observed_coef_count if reward_conditioning else 0
 
         # One uniform target representation (ego-frame x, y, z) regardless of goal_regen_mode.
         self.goal_features = binding.GOAL_FEATURES
@@ -535,6 +540,7 @@ class Drive(opengigaflow.VecEnv):
             "reward_stop_line": self.reward_stop_line,
             "reward_timestep": self.reward_timestep,
             "reward_overspeed": self.reward_overspeed,
+            "reward_shift": self.reward_shift,
             "collision_behavior": self.collision_behavior,
             "offroad_behavior": self.offroad_behavior,
             "traffic_light_behavior": self.traffic_light_behavior,
@@ -599,6 +605,7 @@ class Drive(opengigaflow.VecEnv):
             "replay_expert_agents": self.replay_expert_agents,
             "simulation_mode": self.simulation_mode,
             "reward_conditioning": self.reward_conditioning,
+            "reward_shift_conditioning": self.reward_shift_conditioning,
             "reward_randomization": self.reward_randomization,
             "compute_eval_metrics": self.compute_eval_metrics,
             "eval_mode": self.eval_mode,
