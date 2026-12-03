@@ -45,6 +45,7 @@ def test_filtered_ppo_accumulation_matches_optimizer_batches(
 ):
     trainer = PPOTrainer.__new__(PPOTrainer)
     trainer.policy = ValuePolicy()
+    trainer.reference_policy = None
     trainer.config = {
         "device": "cpu",
         "update_epochs": 3,

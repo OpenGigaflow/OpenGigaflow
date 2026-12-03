@@ -139,6 +139,8 @@ env:
   # --- Rewards ---
   reward_conditioning: true
   reward_randomization: true
+  # false: SHIFT is always reward_shift and hidden from the policy; true: it follows the two flags above
+  reward_shift_conditioning: false
   reward_goal: 1.0
   reward_collision: 1.5
   reward_offroad: 1.5
@@ -152,6 +154,7 @@ env:
   reward_reverse: 0.005
   reward_timestep: 2.5e-05
   reward_overspeed: 0.005
+  reward_shift: 0.0
   # --- Map ---
   # Path to map used for training
   map_dir: opengigaflow/resources/carla_128_affine_aug
@@ -285,6 +288,10 @@ train:
   ent_coef_anneal: false
   ent_coef_final: 0.001
   ent_coef_anneal_start_frac: 0.75
+  # Adds kl_coef * KL(reference || current) to each minibatch loss; 0 disables it
+  kl_coef: 0.0
+  # Frozen reference policy checkpoint (.pt), required when kl_coef > 0
+  kl_reference_path: null
   # enable value bootstrap to simulate infinite time horizon
   use_value_bootstrapping: true
   # ---

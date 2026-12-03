@@ -494,6 +494,7 @@ static int my_init(Drive *env, PyObject *kwargs) {
     env->reward_stop_line = (float) unpack(kwargs, "reward_stop_line");
     env->reward_timestep = (float) unpack(kwargs, "reward_timestep");
     env->reward_overspeed = (float) unpack(kwargs, "reward_overspeed");
+    env->reward_shift = (float) unpack(kwargs, "reward_shift");
     env->collision_behavior = (int) unpack(kwargs, "collision_behavior");
     env->offroad_behavior = (int) unpack(kwargs, "offroad_behavior");
     env->disable_red_light_infractions = (int) unpack(kwargs, "disable_red_light_infractions");
@@ -628,6 +629,7 @@ static int my_init(Drive *env, PyObject *kwargs) {
     }
     env->reward_conditioning = (bool) unpack(kwargs, "reward_conditioning");
     env->reward_randomization = (bool) unpack(kwargs, "reward_randomization");
+    env->reward_shift_conditioning = (bool) unpack(kwargs, "reward_shift_conditioning");
     env->compute_eval_metrics = (bool) unpack(kwargs, "compute_eval_metrics");
     env->eval_mode = (int) unpack(kwargs, "eval_mode");
     env->obs_norm_speed_mps = (float) unpack(kwargs, "obs_norm_speed_mps");
@@ -775,7 +777,11 @@ static void my_log(PyObject *dict, Drive *env, Log *log, float n) {
     assign_to_dict(dict, "reward_components/timestep", log->reward_timestep);
     assign_to_dict(dict, "reward_components/reverse", log->reward_reverse);
     assign_to_dict(dict, "reward_components/overspeed", log->reward_overspeed);
-
+    assign_to_dict(dict, "reward_components/shift", log->reward_shift_penalty);
+    if (env->simulation_mode == SIMULATION_MODE_REPLAY) {
+        assign_to_dict(dict, "avg_displacement_error_meters", log->avg_displacement_error_meters);
+    }
+    
     if (env->compute_eval_metrics) {
         assign_to_dict(dict, "at_fault_collision_rate", log->at_fault_collision_rate);
         assign_to_dict(dict, "driving_direction_score", log->driving_direction_score);

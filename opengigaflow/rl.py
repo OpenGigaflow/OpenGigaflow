@@ -96,13 +96,14 @@ TITLE_COLOR = "[bright_cyan]"
 VALUE_COLOR = "[default]"
 # env settings a train-mode load_model_path run takes from the checkpoint's config.yaml with the network
 FINE_TUNE_ENV_KEYS = {
-    "goal_source",
+    # "goal_source", # TODO: restore later
     "goal_regen_mode",
     "num_goals",
-    "min_goal_spacing",
-    "max_goal_spacing",
+    # "min_goal_spacing",
+    # "max_goal_spacing",
     "reward_conditioning",
     "reward_randomization",
+    "reward_shift_conditioning",
     "obs_slots_boundary_n",
     "obs_slots_lane_n",
     "obs_boundary_stride",
@@ -139,6 +140,13 @@ def logits_to_float(logits):
     if isinstance(logits, torch.distributions.Normal):
         return torch.distributions.Normal(logits.loc.float(), logits.scale.float())
     return logits.float()
+
+def action_kl(reference_logits, logits):
+    if isinstance(logits, torch.distributions.Normal):
+        return torch.distributions.kl_divergence(reference_logits, logits).sum(1)
+    return torch.nn.functional.kl_div(
+        logits.log_softmax(-1), reference_logits.log_softmax(-1), reduction="none", log_target=True
+    ).sum(-1)
 
 
 class PPOTrainer:
@@ -226,6 +234,12 @@ class PPOTrainer:
         max_minibatch_size = config["max_minibatch_size"]
         self.minibatch_size = min(minibatch_size, max_minibatch_size)
         self.accumulate_minibatches = max(1, minibatch_size // max_minibatch_size)
+
+        self.reference_policy = None
+        if config["kl_coef"] > 0.0:
+            reference_state = torch.load(config["kl_reference_path"], map_location=torch_device(device))
+            self.reference_policy = copy.deepcopy(unwrapped_policy).requires_grad_(False)
+            opengigaflow.pytorch.load_policy_weights(self.reference_policy, reference_state)
 
         self.uncompiled_policy = unwrapped_policy
         self.policy = policy
@@ -531,13 +545,22 @@ class PPOTrainer:
         ent_coef = self._current_ent_coef()
         loss = pg_loss + config["vf_coef"] * v_loss - ent_coef * entropy_loss
 
-        return loss, {
+        stats = {
             "policy_loss": pg_loss.detach(),
             "value_loss": v_loss.detach(),
             "entropy": entropy_loss.detach(),
             "approx_kl": approx_kl,
             "clipfrac": clipfrac,
         }
+        
+        if self.reference_policy is not None:
+            with torch.no_grad(), self.amp_context:
+                reference_logits, _ = self.reference_policy(mb_obs)
+            reference_kl = action_kl(logits_to_float(reference_logits), logits).mean()
+            loss = loss + config["kl_coef"] * reference_kl
+            stats["reference_kl"] = reference_kl.detach()
+
+        return loss, stats
 
     def _clip_gradients(self, losses):
         # train() converts these logging-only scalars after the optimizer updates.
@@ -672,7 +695,7 @@ class PPOTrainer:
                 self.optimizer.zero_grad()
 
         if total_minibatches > 0:
-            for key in ("policy_loss", "value_loss", "entropy", "approx_kl", "clipfrac"):
+            for key in stats:
                 losses[key] /= total_minibatches
 
         y_pred = flat_values[valid_idx]
