@@ -133,15 +133,16 @@ settings are listed at the top of `run_nuplan_planner.sh`.
 ## Lane graph / GPS goal features
 
 The deployed city bins (`nuplan__*.bin` in `city_bin_dir`,
-converted 2026-07-09) DO carry lane graphs — built by 123Drive's bin_factory
+converted 2026-07-09) DO carry lane graphs — built by
+[py123d_flow](https://github.com/OpenGigaflow/py123d_flow)'s bin_factory
 (`src/bin_factory/transforms/graph.py`: directed scipy Dijkstra over lane
 entry/exit connectivity; the n×n distance matrix dominates bin size, e.g.
 Vegas 4583 lanes → 84 MB). With `set_agent_goals`' nearest-lane snapping, the
 GPS lane-distance goal columns are therefore live
 here, same as the CARLA side.
 
-To (re)generate city bins WITH lane graphs, use the 123Drive converter (from
-a 123Drive checkout):
+To (re)generate city bins WITH lane graphs, use the
+[py123d_flow](https://github.com/OpenGigaflow/py123d_flow) converter (from a py123d_flow checkout):
 
 ```bash
 uv run convert --preset nuplan --map_only \

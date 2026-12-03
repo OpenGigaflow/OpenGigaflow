@@ -48,8 +48,11 @@ files. The repository ships:
 Not shipped: the converted scenarios behind the replay benchmarks in
 `opengigaflow/config/evaluation/benchmark.yaml` (`nuplan_*` read the full set from `nuplan/`, `womd_*` read
 Waymo Open Motion validation scenarios from `wod-motion_val/`), and the nuPlan city maps that the nuPlan
-co-simulation needs (`CITY_BIN_DIR`). These are very large so we do not ship them in the repo. The
-[nuPlan co-simulation README](opengigaflow/ocean/cosim/nuplan/README.md) describes how to convert the city maps.
+co-simulation needs (`CITY_BIN_DIR`). These are very large so we do not ship or host them.
+
+To make them yourself, use [py123d_flow](https://github.com/OpenGigaflow/py123d_flow), which converts datasets such as
+nuPlan and Waymo Open Motion into `.bin` files. The
+[nuPlan co-simulation README](opengigaflow/ocean/cosim/nuplan/README.md) gives the command for the city maps.
 
 ## Train
 
