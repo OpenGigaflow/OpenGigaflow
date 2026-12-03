@@ -299,14 +299,15 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 #define REWARD_COEF_STOP_LINE 11
 #define REWARD_COEF_TIMESTEP 12
 #define REWARD_COEF_OVERSPEED 13
+#define REWARD_COEF_SHIFT 14
 // Dynamic conditioning coefficients
-#define REWARD_COEF_THROTTLE 14
-#define REWARD_COEF_STEER 15
-#define REWARD_COEF_ACC 16
-#define REWARD_COEF_SPEED 17
-#define NUM_REWARD_COEFS 18
+#define REWARD_COEF_THROTTLE 15
+#define REWARD_COEF_STEER 16
+#define REWARD_COEF_ACC 17
+#define REWARD_COEF_SPEED 18
+#define NUM_REWARD_COEFS 19
 
-// Indices into Agent.metrics_array; NUM_METRICS is the slot count, slots 11 and 15 are unused
+// Indices into Agent.metrics_array; NUM_METRICS is the slot count, slot 15 is unused
 #define NUM_METRICS 18
 #define COLLISION_IDX 0
 #define OFFROAD_IDX 1
@@ -319,6 +320,7 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 #define VELOCITY_PROGRESS_IDX 8
 #define SPEED_LIMIT_IDX 9
 #define AVG_DISPLACEMENT_ERROR_IDX 10
+#define DISPLACEMENT_ERROR_PER_STEP_IDX 11
 // Evaluation metrics
 #define AT_FAULT_COLLISION_IDX 12
 #define TTC_IDX 13

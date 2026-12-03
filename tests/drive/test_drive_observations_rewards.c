@@ -15,7 +15,11 @@ static int test_observation_size_formula(void) {
     EXPECT_EQ_INT(compute_observation_size(&env), expected);
 
     env.reward_conditioning = 1;
-    expected += NUM_REWARD_COEFS;
+    expected += NUM_REWARD_COEFS - 1;
+    EXPECT_EQ_INT(compute_observation_size(&env), expected);
+
+    env.reward_shift_conditioning = 1;
+    expected += 1;
     EXPECT_EQ_INT(compute_observation_size(&env), expected);
     return 0;
 }

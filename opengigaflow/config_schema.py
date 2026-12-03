@@ -238,6 +238,7 @@ class DriveEnvConfig:
     goal_heading_max_deg: float = _constrained_field(NONNEGATIVE_NUMBER_CONSTRAINT)
     reward_conditioning: bool = MISSING
     reward_randomization: bool = MISSING
+    reward_shift_conditioning: bool = MISSING
     reward_goal: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
     reward_collision: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
     reward_offroad: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
@@ -251,6 +252,7 @@ class DriveEnvConfig:
     reward_reverse: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
     reward_timestep: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
     reward_overspeed: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
+    reward_shift: float = _constrained_field(FINITE_NUMBER_CONSTRAINT)
     map_dir: str = MISSING
     num_maps: int = _constrained_field(POSITIVE_INT_CONSTRAINT)
     allow_map_subset: bool = MISSING
@@ -346,6 +348,8 @@ class TrainingConfig:
     ent_coef_anneal: bool = MISSING
     ent_coef_final: float = _constrained_field(NONNEGATIVE_NUMBER_CONSTRAINT)
     ent_coef_anneal_start_frac: float = _constrained_field(PROBABILITY_CONSTRAINT)
+    kl_coef: float = _constrained_field(NONNEGATIVE_NUMBER_CONSTRAINT)
+    kl_reference_path: str | None = MISSING
     use_value_bootstrapping: bool = MISSING
     adam_beta1: float = _constrained_field(PROBABILITY_CONSTRAINT)
     adam_beta2: float = _constrained_field(PROBABILITY_CONSTRAINT)
@@ -508,6 +512,8 @@ def _validate_cross_field_constraints(config, context):
 
     if env["reward_randomization"] and not env["reward_conditioning"]:
         _raise_config_error(context, "env.reward_randomization", "requires env.reward_conditioning")
+    if env["reward_shift_conditioning"] and not env["reward_conditioning"]:
+        _raise_config_error(context, "env.reward_shift_conditioning", "requires env.reward_conditioning")
     if env["goal_source"] in ("gt", "gt_map") and env["simulation_mode"] != "replay":
         _raise_config_error(context, "env.goal_source", f"'{env['goal_source']}' is only supported in replay mode")
     if env["stagger_first_episode"] and env["init_step"] + env["init_step_min_horizon"] > env["scenario_length"]:
@@ -536,6 +542,8 @@ def _validate_cross_field_constraints(config, context):
     train = config["train"]
     if train["render_num_maps"] is not None and train["render_num_maps"] > config["env"]["num_maps"]:
         _raise_config_error(context, "train.render_num_maps", "must not exceed env.num_maps")
+    if train["kl_coef"] > 0 and not train["kl_reference_path"]:
+        _raise_config_error(context, "train.kl_reference_path", "is required when train.kl_coef > 0")
     if not context.startswith("evaluation"):
         for field_name in ("batch_size", "bptt_horizon"):
             if train[field_name] != "auto":
@@ -794,6 +802,12 @@ def validate_opengigaflow_resources(config, context):
     load_model_path = config.get("load_model_path")
     if load_model_path is not None and not os.path.isfile(load_model_path):
         _raise_config_error(context, "load_model_path", f"checkpoint does not exist: {load_model_path}")
+
+    kl_reference_path = config["train"]["kl_reference_path"]
+    if kl_reference_path is not None and not os.path.isfile(kl_reference_path):
+        _raise_config_error(
+            context, "train.kl_reference_path", f"checkpoint does not exist: {kl_reference_path}"
+        )
 
     eval_config = config.get("eval")
     if eval_config and eval_config.get("failure_replay_csv"):

@@ -23,6 +23,7 @@ COSIM_ENV_KEYS = (
     "goal_speed",
     "goal_source",
     "reward_conditioning",
+    "reward_shift_conditioning",
 )
 
 # obs_* keys need no pin: one a checkpoint config lacks falls back to the Drive default its training run used too

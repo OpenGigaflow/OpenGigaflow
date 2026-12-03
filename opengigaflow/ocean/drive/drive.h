@@ -67,6 +67,8 @@ struct Log {
     float reward_timestep;
     float reward_reverse;
     float reward_overspeed;
+    float reward_shift_penalty;
+    float avg_displacement_error_meters;
     float pedestrian_collision_rate;
     float pedestrian_crossings;
     float pedestrian_bystanders;
@@ -228,8 +230,10 @@ struct Drive {
     float reward_stop_line;
     float reward_timestep;
     float reward_overspeed;
+    float reward_shift;
     int reward_conditioning;
     int reward_randomization;
+    int reward_shift_conditioning; // TODO: temp change to allow training on the available checkpoint with a new fixed reward term
     float goal_radius;
     float goal_speed;
     float min_goal_spacing;
@@ -315,6 +319,7 @@ static const RewardBound REWARD_BOUNDS[NUM_REWARD_COEFS] = {
     {0.0f, 1.0f},       // REWARD_COEF_STOP_LINE       α_stop-line ~ U(0, 1)
     {0.0f, 5e-5f},      // REWARD_COEF_TIMESTEP        α_timestep ~ U(0, 5e-5f)
     {0.0f, 0.1f},       // REWARD_COEF_OVERSPEED       α_overspeed ~ U(0, 0.1)
+    {0.0f, 0.005f},     // REWARD_COEF_SHIFT           α_shift ~ U(0, 0.005)
     {0.8f, 1.25f},      // REWARD_COEF_THROTTLE        C_throttle
     {0.8f, 1.25f},      // REWARD_COEF_STEER           C_steer
     {0.666f, 1.5f},     // REWARD_COEF_ACC             C_acc
@@ -2069,9 +2074,14 @@ static void add_log(Drive *env) {
         episode_log.reward_timestep += env->logs[i].reward_timestep;
         episode_log.reward_reverse += env->logs[i].reward_reverse;
         episode_log.reward_overspeed += env->logs[i].reward_overspeed;
+        episode_log.reward_shift_penalty += env->logs[i].reward_shift_penalty;
         episode_log.comfort_violation_count += env->logs[i].comfort_violation_count / safe_timestep;
         episode_log.velocity_progress_sum += env->logs[i].velocity_progress_sum / safe_timestep;
         episode_log.lane_center_rate += env->logs[i].lane_center_rate / safe_timestep;
+        if (agent->displacement_sample_count > 0) {
+            episode_log.avg_displacement_error_meters
+                += agent->cumulative_displacement / agent->displacement_sample_count;
+        }
         if (env->compute_eval_metrics) {
             float episode_duration_s = env->logs[i].episode_length * env->dt;
             float reference_progress_distance = fmaxf(PROGRESS_REFERENCE_SPEED_MPS * episode_duration_s, 1.0f);
@@ -2132,11 +2142,16 @@ static void generate_reward_coefs(Drive *env, Agent *agent) {
             REWARD_COEF_VEL_ALIGN,
             REWARD_COEF_OVERSPEED,
             REWARD_COEF_REVERSE,
+            REWARD_COEF_SHIFT,
         };
         for (int i = 0; i < (int) (sizeof(random_coefs) / sizeof(random_coefs[0])); i++) {
             int c = random_coefs[i];
             agent->reward_coefs[c]
                 = sample_uniform(&env->rng_state, REWARD_BOUNDS[c].min_val, REWARD_BOUNDS[c].max_val);
+        }
+        if (!env->reward_shift_conditioning) {
+            // TODO: shift can be fixed even under randomized rewards - can remove later
+            agent->reward_coefs[REWARD_COEF_SHIFT] = env->reward_shift;
         }
         // pinned (GIGAFLOW v_goal); its draw above stays so the RNG stream is unchanged
         agent->reward_coefs[REWARD_COEF_GOAL_SPEED] = env->goal_speed;
@@ -2162,6 +2177,7 @@ static void generate_reward_coefs(Drive *env, Agent *agent) {
         agent->reward_coefs[REWARD_COEF_CENTER_BIAS] = env->reward_center_bias;
         agent->reward_coefs[REWARD_COEF_VEL_ALIGN] = env->reward_vel_align;
         agent->reward_coefs[REWARD_COEF_OVERSPEED] = env->reward_overspeed;
+        agent->reward_coefs[REWARD_COEF_SHIFT] = env->reward_shift;
         agent->reward_coefs[REWARD_COEF_TIMESTEP] = env->reward_timestep;
         agent->reward_coefs[REWARD_COEF_REVERSE] = env->reward_reverse;
         agent->reward_coefs[REWARD_COEF_THROTTLE] = 1.0f;
@@ -3521,7 +3537,9 @@ static int compute_observation_size(Drive *env) {
     return EGO_FEATURES + PARTNER_ROW_FEATURES * env->obs_slots_partners_n
         + LANE_ROW_FEATURES * env->obs_slots_lane_kept + BOUNDARY_FEATURES * env->obs_slots_boundary_kept
         + traffic_control_feature_count(env) * env->obs_slots_traffic_controls_n + OBS_VALID_COUNT_FEATURES
-        + env->reward_conditioning * NUM_REWARD_COEFS + env->num_goals * GOAL_FEATURES;
+        // TODO: shift can be dropped out of the conditioning selectively - maybe remove later
+        + env->reward_conditioning * (NUM_REWARD_COEFS - 1 + env->reward_shift_conditioning) 
+        + env->num_goals * GOAL_FEATURES;
 }
 
 int get_track_id_or_placeholder(Drive *env, int agent_idx) {
@@ -4152,6 +4170,7 @@ static void compute_metrics(Drive *env, int agent_idx, int log_idx) {
 
     if (env->simulation_mode == SIMULATION_MODE_REPLAY) {
         float displacement_error = compute_displacement_error(agent, env->timestep);
+        agent->metrics_array[DISPLACEMENT_ERROR_PER_STEP_IDX] = displacement_error;
         if (displacement_error > 0.0f) { // Only count valid displacements
             agent->cumulative_displacement += displacement_error;
             agent->displacement_sample_count++;
@@ -4330,6 +4349,14 @@ static void compute_rewards(Drive *env, int i) {
     agent_log->lane_center_rate += adjusted_dist < 0.5f ? 1.0f : 0.0f;
     agent_log->reward_lane_center += lane_center_reward;
 
+    // SHIFT-penalty: weighted euclidean distance from log trajectory -α * dt * ||(x_t,y_t) - (xlog_t, ylog_t)||
+    if (env->simulation_mode == SIMULATION_MODE_REPLAY) {
+        float shift_penalty
+            = -agent->reward_coefs[REWARD_COEF_SHIFT] * env->dt * agent->metrics_array[DISPLACEMENT_ERROR_PER_STEP_IDX];
+        env->rewards[i] += shift_penalty;
+        agent_log->reward_shift_penalty += shift_penalty;
+    }
+
     float comfort_violations = agent->metrics_array[COMFORT_VIOLATION_IDX];
     float comfort_penalty = -agent->reward_coefs[REWARD_COEF_COMFORT] * comfort_violations;
     env->rewards[i] += comfort_penalty;
@@ -4411,6 +4438,9 @@ static int write_ego_obs(Drive *env, Agent *ego, float *obs, int obs_idx) {
 static int write_reward_target_obs(Drive *env, Agent *ego, float *obs, int obs_idx) {
     if (env->reward_conditioning) {
         for (int coef_idx = 0; coef_idx < NUM_REWARD_COEFS; coef_idx++) {
+            if (coef_idx == REWARD_COEF_SHIFT && !env->reward_shift_conditioning) {
+                continue; // TODO: shift can be dropped out of conditioning - maybe remove later
+            }
             float lo = REWARD_BOUNDS[coef_idx].min_val;
             float hi = REWARD_BOUNDS[coef_idx].max_val;
             if (coef_idx == REWARD_COEF_SPEED) {
