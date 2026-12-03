@@ -374,7 +374,7 @@ def render_interactive_replay_zlib(replay_path, filename):
         #view-bar input[type=range] { width:70px; accent-color:var(--accent); }
         #viewHint { color:var(--muted); max-width:330px; }
         [data-box-style] #hud-global, [data-box-style] #hud-telemetry, [data-box-style] #viewHint { display:none !important; }
-        html:not([data-box-style]) #btnBoxObs { display:none; }
+        html:not([data-box-style]) #btnBoxObs, [data-box-style] #btn3d, [data-box-style] #btnBoxes { display:none; }
         [data-box-style] #view-bar .zx { display:none; }
         [data-box-style] #controls { left:14px; transform:none; }
         [data-box-style] #obs-container { bottom:72px; width:210px; height:210px; min-width:150px; min-height:150px; }
@@ -484,7 +484,7 @@ __PAYLOAD_CHUNKS__
         const BOX_HEIGHT_METERS = {1:1.5, 2:1.7, 3:1.6}, BOX_DEFAULT_HEIGHT_METERS = 1.5, BOX_FACE_SHADES = {top:1, side:.8, end:.64}, BOX_LINE_WIDTH_PX = 2, BOX_DASH_METERS = [3, 4.5];
         const AGENT_TELEPORT_METERS = 10;
         const GOAL_ROAD_SEARCH_METERS = 6, GOAL_ROAD_LEVEL_GAP_METERS = 3;
-        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 26, CLASSIC_HASH = '#classic', OVERVIEW_HASH = '#overview', BOX_OVERVIEW_PITCH = 30 * Math.PI / 180, BOX_OVERVIEW_YAW = 30 * Math.PI / 180, BOX_OVERVIEW_ZOOM_FRACTION = .8, BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
+        const BOX_CHASE_PITCH = 60 * Math.PI / 180, BOX_CHASE_SCREEN_Y = .72, BOX_CHASE_ZOOM = 15, CLASSIC_HASH = '#classic', OVERVIEW_HASH = '#overview', BOX_OVERVIEW_PITCH = 30 * Math.PI / 180, BOX_OVERVIEW_YAW = 30 * Math.PI / 180, BOX_OVERVIEW_ZOOM_FRACTION = .8, BOX_FAR_METERS = 220, BOX_FADE_START_METERS = 110, BOX_FOG_MIN_PITCH_SIN = .2, BOX_LANE_WIDTH_METERS = 3.6, BOX_LINE_LIFT_METERS = .05, BOX_GL_FAR_METERS = 5000, BOX_GL_VERTEX_FLOATS = 11, BOX_GL_BOX_VERTICES = 30, BOX_OBS_LINE_WIDTH_PX = 2, BOX_OBS_PARTNER_PAD_METERS = .45, MAX_DASHES_PER_SEGMENT = 4096;
         let boxStyle = false, boxObsOpen = false, boxGL = null, boxGLFailed = false;
         const OBS_ZOOM_DEFAULT = 2.2, OBS_ZOOM_MIN = .45, OBS_ZOOM_MAX = 8;
         let obsZoom = OBS_ZOOM_DEFAULT, obsExpanded = false, obsMode = 2, obsShowLimits = true;
@@ -1230,17 +1230,25 @@ self.onmessage = async event => {
         // WebGL path of the box style: a depth buffer and filled lane surfaces, so an upper road hides the one below it
         const BOX_GL_VERTEX_SHADER = `
             attribute vec3 a_pos; attribute vec2 a_normal; attribute float a_side; attribute vec4 a_color; attribute float a_dist;
-            uniform vec4 u_cam, u_rot, u_proj; uniform vec2 u_clip; uniform float u_linePx;
+            uniform vec4 u_cam, u_rot, u_proj; uniform vec2 u_clip, u_viewPx;
             varying vec4 v_color; varying float v_dist, v_depth;
-            void main() {
-                vec2 r = a_pos.xy - u_cam.xy; float rz = (a_pos.z - u_cam.z) * u_cam.w;
-                float centreDepth = u_proj.z + (r.x * u_rot.y + r.y * u_rot.x) * u_rot.w - rz * u_rot.z;
-                r += a_normal * a_side * max(centreDepth, u_clip.x) * u_linePx;
+            vec4 clipOf(vec2 r, float rz) {
                 float x1 = r.x * u_rot.x - r.y * u_rot.y, y1 = r.x * u_rot.y + r.y * u_rot.x;
                 float depth = u_proj.z + y1 * u_rot.w - rz * u_rot.z, up = y1 * u_rot.z + rz * u_rot.w;
                 float span = u_clip.y - u_clip.x;
-                gl_Position = vec4(u_proj.x * x1, u_proj.y * up + u_proj.w * depth, depth * (u_clip.y + u_clip.x) / span - 2.0 * u_clip.y * u_clip.x / span, depth);
-                v_color = a_color; v_dist = a_dist; v_depth = depth;
+                return vec4(u_proj.x * x1, u_proj.y * up + u_proj.w * depth, depth * (u_clip.y + u_clip.x) / span - 2.0 * u_clip.y * u_clip.x / span, depth);
+            }
+            void main() {
+                vec2 r = a_pos.xy - u_cam.xy; float rz = (a_pos.z - u_cam.z) * u_cam.w;
+                vec4 centre = clipOf(r, rz);
+                // ribbons widen in screen space, across the projected line, so their pixel width ignores distance and tilt
+                vec4 ahead = clipOf(r + vec2(-a_normal.y, a_normal.x), rz);
+                float centreW = max(centre.w, u_clip.x);
+                vec2 along = (ahead.xy / max(ahead.w, u_clip.x) - centre.xy / centreW) * u_viewPx;
+                float alongPx = length(along);
+                if (alongPx > 0.0) centre.xy += vec2(-along.y, along.x) / alongPx * a_side * 2.0 / u_viewPx * centreW;
+                gl_Position = centre;
+                v_color = a_color; v_dist = a_dist; v_depth = centre.w;
             }`;
         const BOX_GL_FRAGMENT_SHADER = `
             precision mediump float;
@@ -1285,7 +1293,7 @@ self.onmessage = async event => {
             g.attachShader(program, compile(g.VERTEX_SHADER, BOX_GL_VERTEX_SHADER)); g.attachShader(program, compile(g.FRAGMENT_SHADER, BOX_GL_FRAGMENT_SHADER)); g.linkProgram(program);
             if (!g.getProgramParameter(program, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(program));
             const map = buildBoxGLMap(), upload = data => { const buffer = g.createBuffer(); g.bindBuffer(g.ARRAY_BUFFER, buffer); g.bufferData(g.ARRAY_BUFFER, data, g.STATIC_DRAW); return {buffer, count: data.length / BOX_GL_VERTEX_FLOATS}; };
-            const uniforms = {}; for (const name of ['u_cam', 'u_rot', 'u_proj', 'u_clip', 'u_linePx', 'u_fog', 'u_bg', 'u_dash']) uniforms[name] = g.getUniformLocation(program, name);
+            const uniforms = {}; for (const name of ['u_cam', 'u_rot', 'u_proj', 'u_clip', 'u_viewPx', 'u_fog', 'u_bg', 'u_dash']) uniforms[name] = g.getUniformLocation(program, name);
             const attributes = [['a_pos', 3], ['a_normal', 2], ['a_side', 1], ['a_color', 4], ['a_dist', 1]].map(([name, size]) => [g.getAttribLocation(program, name), size]);
             return {g, program, uniforms, attributes, surface: upload(map.surface), lines: upload(map.lines), boxBuffer: g.createBuffer(), boxData: new Float32Array(H.agent_cap * BOX_GL_BOX_VERTICES * BOX_GL_VERTEX_FLOATS)};
         }
@@ -1311,7 +1319,7 @@ self.onmessage = async event => {
             g.viewport(0, 0, glCanvas.width, glCanvas.height); g.clearColor(bg[0], bg[1], bg[2], 1); g.clear(g.COLOR_BUFFER_BIT | g.DEPTH_BUFFER_BIT); g.enable(g.DEPTH_TEST); g.useProgram(program);
             g.uniform4f(uniforms.u_cam, cam.x, cam.y, cam.cz, cam.zx); g.uniform4f(uniforms.u_rot, P_ca, P_sa, P_cb, P_sb);
             g.uniform4f(uniforms.u_proj, cam.z * P_D * 2 / c.width, cam.z * P_D * 2 / c.height, P_D, 1 - 2 * P_cy);
-            g.uniform2f(uniforms.u_clip, near, P_D + BOX_GL_FAR_METERS); g.uniform1f(uniforms.u_linePx, 1 / (cam.z * P_D));
+            g.uniform2f(uniforms.u_clip, near, P_D + BOX_GL_FAR_METERS); g.uniform2f(uniforms.u_viewPx, c.width, c.height);
             g.uniform3f(uniforms.u_fog, P_D + BOX_FADE_START_METERS, P_D + BOX_FAR_METERS, fogged ? 1 : 0); g.uniform3f(uniforms.u_bg, bg[0], bg[1], bg[2]); g.uniform2f(uniforms.u_dash, BOX_DASH_METERS[0], BOX_DASH_METERS[0] + BOX_DASH_METERS[1]);
             const drawBuffer = (buffer, count) => { g.bindBuffer(g.ARRAY_BUFFER, buffer); let offset = 0; for (const [location, size] of attributes) { g.enableVertexAttribArray(location); g.vertexAttribPointer(location, size, g.FLOAT, false, stride, offset); offset += size * 4; } g.drawArrays(g.TRIANGLES, 0, count); };
             g.enable(g.POLYGON_OFFSET_FILL); g.polygonOffset(1, 1); drawBuffer(boxGL.surface.buffer, boxGL.surface.count); g.disable(g.POLYGON_OFFSET_FILL);
