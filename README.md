@@ -82,6 +82,10 @@ opengigaflow train train.data_dir=experiments/<run> \
     train.total_timesteps=8192 train.batch_size=2048 train.minibatch_size=1024 train.bptt_horizon=16
 ```
 
+On a GPU older than compute capability 8.0 (before the RTX 30 series), run the same command with
+`policy.fused_slot_encoder=false` instead of `train.device=cpu`; the MFU is then not logged. It takes about a minute on
+a GTX 1660 Ti.
+
 8-GPU server:
 
 ```bash
