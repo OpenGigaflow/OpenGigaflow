@@ -358,3 +358,16 @@ make test-docker-smoke
 `make help` (or bare `make`) prints this list. Targets call `.venv/bin/python`
 directly, so no venv activation is needed. If your interpreter lives elsewhere
 (conda, a cluster venv), override it: `make PYTHON=/path/to/python test`.
+
+## Citation
+
+```bibtex
+@misc{opengigaflow2026,
+  title        = {OpenGigaflow},
+  author       = {Charraut, Valentin and Jaeger, Bernhard and Bares, Victor and Doulazmi, Wa{\"e}l and
+                  Gupta, Aditya and Savorgnan, Riccardo and Wu, Yvonne and Mandavilli, Pragnay and Buhet, Thibault and
+                  Geiger, Andreas and Vinitsky, Eugene},
+  year         = {2026},
+  howpublished = {\url{https://github.com/OpenGigaflow/OpenGigaflow}}
+}
+```
