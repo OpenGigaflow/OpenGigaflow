@@ -217,6 +217,52 @@ static int test_reward_coef_goal_speed_pinned(void) {
     return 0;
 }
 
+static int test_reward_shift_penalty_replay_only(void) {
+    Drive env;
+    Agent agent;
+    Log log;
+    int active[1];
+    float reward[1] = {0};
+
+    init_reward_env(&env, &agent, &log, active, reward);
+    env.simulation_mode = SIMULATION_MODE_REPLAY;
+    agent.reward_coefs[REWARD_COEF_SHIFT] = 0.5f;
+    agent.metrics_array[DISPLACEMENT_ERROR_PER_STEP_IDX] = 4.0f;
+    compute_rewards(&env, 0);
+    EXPECT_NEAR(log.reward_shift_penalty, -0.2f, 1e-6f);
+    EXPECT_NEAR(env.rewards[0], -0.2f, 1e-6f);
+
+    init_reward_env(&env, &agent, &log, active, reward);
+    reward[0] = 0.0f;
+    agent.reward_coefs[REWARD_COEF_SHIFT] = 0.5f;
+    agent.metrics_array[DISPLACEMENT_ERROR_PER_STEP_IDX] = 4.0f;
+    compute_rewards(&env, 0);
+    EXPECT_NEAR(log.reward_shift_penalty, 0.0f, 1e-6f);
+    EXPECT_NEAR(env.rewards[0], 0.0f, 1e-6f);
+    return 0;
+}
+
+static int test_reward_coef_shift_fixed_unless_observed(void) {
+    Drive env = {0};
+    Agent agent = {0};
+    env.reward_randomization = 1;
+    env.reward_shift = 0.003f;
+    rng_seed(&env.rng_state, 7);
+
+    for (int sample_idx = 0; sample_idx < 16; sample_idx++) {
+        generate_reward_coefs(&env, &agent);
+        EXPECT_NEAR(agent.reward_coefs[REWARD_COEF_SHIFT], 0.003f, 1e-9f);
+    }
+
+    env.reward_shift_conditioning = 1;
+    for (int sample_idx = 0; sample_idx < 16; sample_idx++) {
+        generate_reward_coefs(&env, &agent);
+        EXPECT_TRUE(agent.reward_coefs[REWARD_COEF_SHIFT] >= REWARD_BOUNDS[REWARD_COEF_SHIFT].min_val);
+        EXPECT_TRUE(agent.reward_coefs[REWARD_COEF_SHIFT] <= REWARD_BOUNDS[REWARD_COEF_SHIFT].max_val);
+    }
+    return 0;
+}
+
 static int test_partner_obs_relative_velocity(void) {
     // Ego heading +x at 10 m/s; partner 20 m ahead heading +y at 5 m/s -> ego-frame relative velocity (-10, 5).
     Drive env = {0};
@@ -514,6 +560,8 @@ int main(void) {
     RUN_TEST(test_reward_terminal_components);
     RUN_TEST(test_reward_goal_speed_gating);
     RUN_TEST(test_reward_coef_goal_speed_pinned);
+    RUN_TEST(test_reward_shift_penalty_replay_only);
+    RUN_TEST(test_reward_coef_shift_fixed_unless_observed);
     RUN_TEST(test_partner_obs_relative_velocity);
     RUN_TEST(test_partner_obs_split_long_partner);
     RUN_TEST(test_partner_obs_blind_step_hides_every_partner);

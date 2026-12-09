@@ -781,7 +781,7 @@ static void my_log(PyObject *dict, Drive *env, Log *log, float n) {
     if (env->simulation_mode == SIMULATION_MODE_REPLAY) {
         assign_to_dict(dict, "avg_displacement_error_meters", log->avg_displacement_error_meters);
     }
-    
+
     if (env->compute_eval_metrics) {
         assign_to_dict(dict, "at_fault_collision_rate", log->at_fault_collision_rate);
         assign_to_dict(dict, "driving_direction_score", log->driving_direction_score);

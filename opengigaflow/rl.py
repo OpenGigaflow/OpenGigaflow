@@ -96,11 +96,8 @@ TITLE_COLOR = "[bright_cyan]"
 VALUE_COLOR = "[default]"
 # env settings a train-mode load_model_path run takes from the checkpoint's config.yaml with the network
 FINE_TUNE_ENV_KEYS = {
-    # "goal_source", # TODO: restore later
     "goal_regen_mode",
     "num_goals",
-    # "min_goal_spacing",
-    # "max_goal_spacing",
     "reward_conditioning",
     "reward_randomization",
     "reward_shift_conditioning",
@@ -140,6 +137,7 @@ def logits_to_float(logits):
     if isinstance(logits, torch.distributions.Normal):
         return torch.distributions.Normal(logits.loc.float(), logits.scale.float())
     return logits.float()
+
 
 def action_kl(reference_logits, logits):
     if isinstance(logits, torch.distributions.Normal):
@@ -554,7 +552,7 @@ class PPOTrainer:
             "approx_kl": approx_kl,
             "clipfrac": clipfrac,
         }
-        
+
         if self.reference_policy is not None:
             with torch.no_grad(), self.amp_context:
                 reference_logits, _ = self.reference_policy(mb_obs)

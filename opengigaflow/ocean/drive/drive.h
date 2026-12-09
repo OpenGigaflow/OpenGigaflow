@@ -233,7 +233,7 @@ struct Drive {
     float reward_shift;
     int reward_conditioning;
     int reward_randomization;
-    int reward_shift_conditioning; // TODO: temp change to allow training on the available checkpoint with a new fixed reward term
+    int reward_shift_conditioning;
     float goal_radius;
     float goal_speed;
     float min_goal_spacing;
@@ -2142,17 +2142,19 @@ static void generate_reward_coefs(Drive *env, Agent *agent) {
             REWARD_COEF_VEL_ALIGN,
             REWARD_COEF_OVERSPEED,
             REWARD_COEF_REVERSE,
-            REWARD_COEF_SHIFT,
         };
         for (int i = 0; i < (int) (sizeof(random_coefs) / sizeof(random_coefs[0])); i++) {
             int c = random_coefs[i];
             agent->reward_coefs[c]
                 = sample_uniform(&env->rng_state, REWARD_BOUNDS[c].min_val, REWARD_BOUNDS[c].max_val);
         }
-        if (!env->reward_shift_conditioning) {
-            // TODO: shift can be fixed even under randomized rewards - can remove later
-            agent->reward_coefs[REWARD_COEF_SHIFT] = env->reward_shift;
-        }
+        // drawn only when observed, so a run without SHIFT keeps the RNG stream of checkpoints trained before it
+        agent->reward_coefs[REWARD_COEF_SHIFT] = env->reward_shift_conditioning
+            ? sample_uniform(
+                  &env->rng_state,
+                  REWARD_BOUNDS[REWARD_COEF_SHIFT].min_val,
+                  REWARD_BOUNDS[REWARD_COEF_SHIFT].max_val)
+            : env->reward_shift;
         // pinned (GIGAFLOW v_goal); its draw above stays so the RNG stream is unchanged
         agent->reward_coefs[REWARD_COEF_GOAL_SPEED] = env->goal_speed;
         agent->reward_coefs[REWARD_COEF_VELOCITY] = 2.5e-3f;
@@ -3448,6 +3450,17 @@ int init(Drive *env) {
         fprintf(stderr, "[ERROR] -> Replay map %s has invalid log_dt %f\n", env->map_name, (double) env->log_dt);
         return -1;
     }
+    bool shift_active = env->reward_shift != 0.0f || env->reward_shift_conditioning;
+    if (env->simulation_mode == SIMULATION_MODE_REPLAY && shift_active
+        && fabsf(env->dt - env->log_dt) > SHIFT_DT_TOLERANCE_SECONDS) {
+        fprintf(
+            stderr,
+            "[ERROR] -> SHIFT compares step t with log frame t, so dt %f must equal log_dt %f of map %s\n",
+            (double) env->dt,
+            (double) env->log_dt,
+            env->map_name);
+        return -1;
+    }
     if (env->use_neighbor_cache && env->grid_map->neighbor_cache_pool_idx == NULL) {
         cache_neighbor_offsets(env);
     }
@@ -3537,8 +3550,7 @@ static int compute_observation_size(Drive *env) {
     return EGO_FEATURES + PARTNER_ROW_FEATURES * env->obs_slots_partners_n
         + LANE_ROW_FEATURES * env->obs_slots_lane_kept + BOUNDARY_FEATURES * env->obs_slots_boundary_kept
         + traffic_control_feature_count(env) * env->obs_slots_traffic_controls_n + OBS_VALID_COUNT_FEATURES
-        // TODO: shift can be dropped out of the conditioning selectively - maybe remove later
-        + env->reward_conditioning * (NUM_REWARD_COEFS - 1 + env->reward_shift_conditioning) 
+        + env->reward_conditioning * (NUM_REWARD_COEFS - 1 + env->reward_shift_conditioning)
         + env->num_goals * GOAL_FEATURES;
 }
 
@@ -4439,7 +4451,7 @@ static int write_reward_target_obs(Drive *env, Agent *ego, float *obs, int obs_i
     if (env->reward_conditioning) {
         for (int coef_idx = 0; coef_idx < NUM_REWARD_COEFS; coef_idx++) {
             if (coef_idx == REWARD_COEF_SHIFT && !env->reward_shift_conditioning) {
-                continue; // TODO: shift can be dropped out of conditioning - maybe remove later
+                continue;
             }
             float lo = REWARD_BOUNDS[coef_idx].min_val;
             float hi = REWARD_BOUNDS[coef_idx].max_val;

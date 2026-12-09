@@ -100,12 +100,6 @@ def _write_benchmark_config(
                     "obs_dropout_boundary": 0.0,
                     "speed_limit_random_prob": 0.0,
                     "scripted_pedestrian_ratio": 0.0,
-                    # FIX BEFORE RELEASE - START
-                    # TODO: fix scenarios with one single blind agent
-                    "partner_blindness_prob": 0.0,
-                    "partner_blindness_prob_min": 0.0,
-                    "phantom_braking_prob": 0.0,
-                    # FIX BEFORE RELEASE - END
                 },
                 "benchmarks": [
                     {

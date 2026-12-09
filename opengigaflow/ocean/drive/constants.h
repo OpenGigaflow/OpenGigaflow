@@ -306,6 +306,8 @@ static const int ROAD_OFFSETS[ROAD_QUERY_CELL_COUNT][2]
 #define REWARD_COEF_ACC 17
 #define REWARD_COEF_SPEED 18
 #define NUM_REWARD_COEFS 19
+// Max delta between log trajectory time and simulation time
+#define SHIFT_DT_TOLERANCE_SECONDS 1e-4f
 
 // Indices into Agent.metrics_array; NUM_METRICS is the slot count, slot 15 is unused
 #define NUM_METRICS 18

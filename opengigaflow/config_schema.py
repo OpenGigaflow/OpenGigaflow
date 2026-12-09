@@ -805,9 +805,7 @@ def validate_opengigaflow_resources(config, context):
 
     kl_reference_path = config["train"]["kl_reference_path"]
     if kl_reference_path is not None and not os.path.isfile(kl_reference_path):
-        _raise_config_error(
-            context, "train.kl_reference_path", f"checkpoint does not exist: {kl_reference_path}"
-        )
+        _raise_config_error(context, "train.kl_reference_path", f"checkpoint does not exist: {kl_reference_path}")
 
     eval_config = config.get("eval")
     if eval_config and eval_config.get("failure_replay_csv"):
