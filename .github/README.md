@@ -22,6 +22,8 @@ checkpoint (first row). Fine-tuned rows are the mean ± std over 14 training see
 | OpenGigaFlow 1.0.0, seed 1000 |     1 |        87.57 |           4.92 |        0.54 |              8.05 |           5.81 |         7.74 |           5.33 |
 | No SHIFT, KL 0.01             |    14 | 89.03 ± 1.41 |    2.89 ± 0.54 | 0.44 ± 0.09 |       7.28 ± 1.03 |    5.90 ± 1.02 |  8.92 ± 0.43 |    5.87 ± 0.33 |
 | SHIFT, KL 0.01                |    14 | 91.65 ± 1.09 |    2.36 ± 0.61 | 0.43 ± 0.12 |       4.29 ± 0.71 |    3.37 ± 0.49 |  6.63 ± 0.40 |    4.42 ± 0.28 |
+| No SHIFT, KL 0                |    14 | 83.13 ± 2.13 |    3.85 ± 0.52 | 0.81 ± 0.29 |      13.72 ± 2.60 |   11.40 ± 2.20 | 10.87 ± 0.82 |    7.81 ± 0.87 |
+| SHIFT, KL 0                   |    14 | 88.88 ± 1.39 |    3.07 ± 0.45 | 1.11 ± 0.46 |       6.22 ± 1.37 |    5.93 ± 1.40 |  6.66 ± 0.32 |    4.31 ± 0.29 |
 
 - **CLS:** nuPlan's closed-loop score, ×100.
 - **Collisions, Offroad, Uncomfortable:** share of scenarios that fail nuPlan's at-fault collision, drivable-area and
