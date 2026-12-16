@@ -1,7 +1,9 @@
 # OpenGigaFlow: SHIFT fine-tuning
 
-This branch adds SHIFT fine-tuning to [OpenGigaFlow](https://github.com/OpenGigaflow/OpenGigaflow). Install, data
+This branch adds [SHIFT](https://rohit-ash.github.io/SHIFT/) fine-tuning to [OpenGigaFlow](https://github.com/OpenGigaflow/OpenGigaflow). Install, data
 and evaluation setup are as in the [main README](https://github.com/OpenGigaflow/OpenGigaflow/blob/main/README.md).
+
+![SHIFT method: self-play pretraining, then human imitation fine-tuning](/docs/method.gif)
 
 SHIFT fine-tunes a released checkpoint on logged nuPlan driving. In `replay` mode the policy drives the logged ego
 while every other agent follows the log. Each step costs `env.reward_shift · dt · ‖ego position − logged position‖`,
