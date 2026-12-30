@@ -123,6 +123,16 @@ c_extensions = [
         extra_link_args=extra_link_args,
     )
 ]
+c_extensions += [
+    Extension(
+        "opengigaflow.planners.native.binding",
+        sources=["opengigaflow/planners/native/binding.c"],
+        include_dirs=["opengigaflow/ocean/drive"],
+        # the header-only engine is included and used in part
+        extra_compile_args=extra_compile_args + ["-Wno-unused-function"],
+        extra_link_args=extra_link_args,
+    )
+]
 
 
 torch_extensions = []
@@ -180,6 +190,7 @@ if not NO_TRAIN:
         "wandb",
         "wandb-workspaces",
         "tensorboard",
+        "scipy",
     ]
 
 setup(
@@ -188,6 +199,7 @@ setup(
     packages=["opengigaflow"]
     + ["opengigaflow." + pkg for pkg in find_namespace_packages(where="opengigaflow")]
     + c_extension_paths
+    + ["data_utils"]
     + ["opengigaflow/extensions"],
     include_package_data=True,
     install_requires=install_requires,

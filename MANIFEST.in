@@ -4,6 +4,7 @@ global-include *.cu
 global-include *.py
 recursive-include opengigaflow/config *.yaml
 recursive-include opengigaflow/resources *
+recursive-include opengigaflow/planners/third_party LICENSE*
 recursive-exclude experiments *
 recursive-exclude wandb *
 recursive-exclude tests *
